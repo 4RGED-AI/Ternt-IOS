@@ -82,7 +82,23 @@ enum RoomNames {
 enum Role: String, Codable, Hashable {
     case owner
     case worker
-    case propertyManager
+}
+
+enum AccountKind {
+    static let key = "account-kind"
+
+    static func set(_ role: Role) {
+        UserDefaults.standard.set(role.rawValue, forKey: key)
+    }
+
+    static var current: Role? {
+        guard let raw = UserDefaults.standard.string(forKey: key) else { return nil }
+        return Role(rawValue: raw)
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 }
 
 enum Gender: String, CaseIterable, Identifiable, Codable {
@@ -1040,7 +1056,6 @@ enum Prompt: Equatable, Hashable {
         switch role {
         case .owner: [.name, .home, .rooms, .workers, .car, .tasks, .pay, .more]
         case .worker: [.skill, .area, .workerShare]
-        case .propertyManager: []
         }
     }
 }

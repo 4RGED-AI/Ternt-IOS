@@ -1320,77 +1320,6 @@ private struct DashNeed: Identifiable {
     var proof: String
 }
 
-private struct OwnerUnitCare: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let units = app.propertyBook.units.filter(\.invited)
-        if !units.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(units) { unit in
-                    unitCard(unit)
-                }
-            }
-            .padding(.horizontal, 22)
-        }
-    }
-
-    private func unitCard(_ unit: PropertyUnit) -> some View {
-        let jobs = app.propertyBook.jobs.filter { $0.unitID == unit.id && $0.kind == .maintenance }
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(app.propertyBook.unitLabel(unit))
-                .font(.headline)
-                .foregroundStyle(palette.ink)
-            Text("On your account")
-                .font(.caption)
-                .foregroundStyle(palette.secondary)
-            HStack(spacing: 8) {
-                amount("Rent", unit.rent)
-                amount("Maint/mo", unit.maintenance)
-            }
-            Text("Maintenance")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.ink)
-            if jobs.isEmpty {
-                Text("Nothing raised for this unit yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.secondary)
-            } else {
-                ForEach(jobs) { job in
-                    HStack {
-                        Text(job.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.ink)
-                            .lineLimit(2)
-                        Spacer(minLength: 8)
-                        Text(job.done ? "Done" : "Open")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(palette.secondary)
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func amount(_ title: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(palette.secondary)
-            Text(value == 0 ? "—" : "₹\(grouped(value))")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.ink)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(palette.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
 private struct HomeTab: View {
     @Binding var section: OwnerSection
     @Environment(AppModel.self) private var app
@@ -1408,9 +1337,7 @@ private struct HomeTab: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 22) {
-                    OwnerInviteBanner()
                     areaRow(day: selected, home: home)
-                    OwnerUnitCare()
                     OwnerMoneyDash { section = .finance }
                     if !waiting.isEmpty {
                         attentionCard(waiting)
@@ -10229,7 +10156,6 @@ struct ProfileSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
-    @State private var assigningManager = false
 
     var body: some View {
         NavigationStack {
@@ -10256,26 +10182,6 @@ struct ProfileSheet: View {
                         .accessibilityLabel("Edit")
                     }
                     .padding(16)
-                    ForEach(options) { option in
-                        Rectangle()
-                            .fill(palette.line)
-                            .frame(height: 1)
-                            .padding(.horizontal, 16)
-                        Button(action: option.action) {
-                            HStack(spacing: 8) {
-                                Text(option.title)
-                                    .foregroundStyle(palette.ink)
-                                Spacer(minLength: 8)
-                                Text(option.value)
-                                    .foregroundStyle(palette.secondary)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(palette.tertiary)
-                            }
-                            .padding(16)
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(22)
@@ -10314,30 +10220,11 @@ struct ProfileSheet: View {
                 }
             }
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .sheet(isPresented: $assigningManager) {
-                PropertyAssignSheet()
-            }
         }
         .presentationDetents([.large])
         .presentationBackground(palette.canvas)
         .presentationDragIndicator(.visible)
     }
-
-    /// Rows under the person. A divider is drawn before each one, never after the last.
-    private var options: [ProfileOption] {
-        [
-            ProfileOption(id: "property", title: "Property manager", value: "Assign") {
-                assigningManager = true
-            }
-        ]
-    }
-}
-
-private struct ProfileOption: Identifiable {
-    var id: String
-    var title: String
-    var value: String
-    var action: () -> Void
 }
 
 private struct ProfileEditor: View {

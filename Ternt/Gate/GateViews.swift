@@ -32,9 +32,7 @@ final class AppModel {
     var guestDone: [String: Set<String>] = [:]
     /// Applications from household workers to community postings. Shared across owner and worker on this phone.
     var coverBids: [CoverBid] = []
-    var managedWorkerID = ""
     var openPeople = false
-    var propertyBook = PropertyBook.empty
     /// One family for this owner. Homes do not each keep their own.
     var family: [FamilyPerson] = DemoHomes.family
 
@@ -168,16 +166,6 @@ final class AppModel {
             } else if HouseholdCloud.pending, !portal.homes.isEmpty {
                 screen = .owner
                 if !settleHomeTasks() { remember(portal) }
-            } else if let book = await PropertyStore.pull(), book.ready {
-                propertyBook = book.withDemo
-                screen = .propertyManager
-                if propertyBook != book {
-                    Task { await PropertyStore.push(propertyBook) }
-                }
-            } else if AccountKind.current == .propertyManager {
-                propertyBook = (await PropertyStore.pull() ?? .empty).withDemo
-                screen = .propertyManager
-                Task { await PropertyStore.push(propertyBook) }
             } else {
                 forgetLocal()
                 signedIn = SignedInPerson(givenName: owner.first, familyName: owner.last, photoURL: nil)
@@ -1108,19 +1096,12 @@ final class AppModel {
     func showLogin(_ role: Role) { go(.login(role)) }
 
     func enterOwnerDirect() {
-        restorePropertyBook()
         AccountKind.set(.owner)
         portal = DemoHomes.portal
         family = DemoHomes.family
         owner = OwnerIdentity(first: "Meera", last: "Iyer", gender: .female)
         remember(portal)
         go(.owner)
-    }
-
-    func enterManagerDirect() {
-        restorePropertyBook()
-        AccountKind.set(.propertyManager)
-        go(.propertyManager)
     }
 
     func enterHouseholdWorker() async {
@@ -1271,24 +1252,6 @@ final class AppModel {
         family[person].care[care].done.toggle()
     }
 
-    func enterManagedWorker() {
-        restorePropertyBook()
-        if !propertyBook.staff.contains(where: { $0.id == managedWorkerID }) {
-            managedWorkerID = propertyBook.staff.first { $0.trade == .plumber }?.id ?? propertyBook.staff.first?.id ?? ""
-        }
-        go(.managedWorker)
-    }
-
-    private func restorePropertyBook() {
-        if propertyBook.units.isEmpty, propertyBook.communities.isEmpty {
-            propertyBook = PropertyStore.deviceBook() ?? .demo
-        }
-        let next = propertyBook.includingManagedAssets()
-        guard next != propertyBook else { return }
-        propertyBook = next
-        PropertyStore.saveDevice(next)
-    }
-
     func taskDone(_ task: WorkerTask, day: String) -> Bool {
         guard guestWorker else { return task.done }
         if let marks = guestDone[day] { return marks.contains(task.id) }
@@ -1320,21 +1283,6 @@ final class AppModel {
 
     func startSetup(_ role: Role) {
         go(.setup(role))
-    }
-
-    func openProperty(_ book: PropertyBook) {
-        let next = book.withDemo
-        propertyBook = next
-        AccountKind.set(.propertyManager)
-        Task { await PropertyStore.push(next) }
-        go(.propertyManager)
-    }
-
-    func saveProperty(_ book: PropertyBook) {
-        propertyBook = book
-        PropertyStore.saveDevice(book)
-        guard !LoginBypass.on else { return }
-        Task { await PropertyStore.push(book) }
     }
 
     func showPortal(_ state: PortalState, role: Role, people: Bool = false) {
@@ -1509,7 +1457,6 @@ final class AppModel {
             workerDesk = nil
             workerHomeID = ""
             guestWorker = false
-            managedWorkerID = ""
             portal = .empty
             owner = OwnerIdentity(first: "", last: "", gender: nil)
             photo = nil
@@ -1518,7 +1465,6 @@ final class AppModel {
             ProfileImage.store(nil)
             UserDefaults.standard.removeObject(forKey: "owner")
             AccountKind.clear()
-            propertyBook = .empty
             family = DemoHomes.family
             @Dependency(\.householdStore) var store
             try? store.save(.empty)
@@ -1528,9 +1474,9 @@ final class AppModel {
     }
 }
 
-/// Set to false to bring Apple, Google, and phone sign-in back.
+/// Set to true only for a local preview that skips Apple, Google, and phone sign-in.
 enum LoginBypass {
-    static let on = true
+    static let on = false
 }
 
 enum Screen: Equatable {
@@ -1540,8 +1486,6 @@ enum Screen: Equatable {
     case setup(Role)
     case owner
     case worker
-    case managedWorker
-    case propertyManager
 }
 
 extension AnyTransition {
@@ -1587,12 +1531,6 @@ struct RootView: View {
                         .transition(app.returning ? .back : .forward)
                 case .worker:
                     WorkerView()
-                        .transition(app.returning ? .back : .forward)
-                case .managedWorker:
-                    ManagedWorkerView()
-                        .transition(app.returning ? .back : .forward)
-                case .propertyManager:
-                    PropertyManagerView()
                         .transition(app.returning ? .back : .forward)
                 }
             }
@@ -1704,7 +1642,6 @@ struct RoleGateView: View {
             } else {
                 VStack(spacing: 10) {
                     roleButton("Owner", .owner)
-                    roleButton("Manager", .propertyManager)
                     roleButton("Worker", .worker)
                 }
             }
@@ -1722,7 +1659,6 @@ struct RoleGateView: View {
             }
             switch role {
             case .owner: app.enterOwnerDirect()
-            case .propertyManager: app.enterManagerDirect()
             case .worker: chosen = role
             }
         }
@@ -1748,20 +1684,9 @@ struct RoleGateView: View {
     private func roleSignIn(_ role: Role) -> some View {
         switch role {
         case .worker:
-            if LoginBypass.on {
-                VStack(spacing: 10) {
-                    gateButton("Household worker") {
-                        Task { await app.enterHouseholdWorker() }
-                    }
-                    gateButton("Managed worker") {
-                        app.enterManagedWorker()
-                    }
-                }
-            } else {
-                WorkerSignIn()
-            }
-        case .owner, .propertyManager:
-            ManagerSignIn(role: role)
+            WorkerSignIn()
+        case .owner:
+            ManagerSignIn()
         }
     }
 
@@ -1824,7 +1749,7 @@ struct LoginView: View {
             if role == .worker {
                 WorkerSignIn()
             } else {
-                ManagerSignIn(role: role)
+                ManagerSignIn()
             }
         }
         .padding(.horizontal, 22)
@@ -1837,7 +1762,6 @@ struct LoginView: View {
     private var loginTitle: String {
         switch role {
         case .worker: "Sign in with phone"
-        case .propertyManager: "Property manager"
         case .owner: "Login / Sign up"
         }
     }
@@ -2034,7 +1958,6 @@ private extension WorkerSignIn {
 }
 
 struct ManagerSignIn: View {
-    var role: Role = .owner
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var signingIn = false
@@ -2102,12 +2025,7 @@ struct ManagerSignIn: View {
                     app.owner = OwnerIdentity(first: first, last: last, gender: app.owner.gender)
                     app.saveOwner()
                 }
-                AccountKind.set(role)
-                if role == .propertyManager {
-                    app.openProperty(await PropertyStore.pull() ?? .empty)
-                    signingIn = false
-                    return
-                }
+                AccountKind.set(.owner)
                 do {
                     if let remote = try await HouseholdCloud.shared.pull() {
                         app.showPortal(remote, role: .owner)
@@ -2220,11 +2138,7 @@ struct SetupScreen: View {
     }
 
     var body: some View {
-        if role == .propertyManager {
-            PropertySetup()
-        } else {
-            householdSetup
-        }
+        householdSetup
     }
 
     @ViewBuilder

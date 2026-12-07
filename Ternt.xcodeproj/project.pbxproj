@@ -14,7 +14,6 @@
 		14DB339BD7B8B1524B8C9660 /* ChatCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216543740DAC9F58EF0F968C /* ChatCloud.swift */; };
 		214FC7DA996C7D38705F7C3E /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = A4DE4CA01FD567E268726303 /* Supabase */; };
 		228672DB8E5F9231E4410E35 /* WorkerLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0A150CDA58943702857E59 /* WorkerLanguage.swift */; };
-		27007B518D5D4033645683E4 /* Palm Meadows Villa 12.pdf in Resources */ = {isa = PBXBuildFile; fileRef = D0DFB2A87657782EB37A0C62 /* Palm Meadows Villa 12.pdf */; };
 		28EE20736E342C1FF3140FE0 /* TerntApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 727100400D2DF3C2854FA64D /* TerntApp.swift */; };
 		2984C0FB295A6580B45F92D3 /* NukeUI in Frameworks */ = {isa = PBXBuildFile; productRef = 6409849BAFC04FDB77FEF870 /* NukeUI */; };
 		2B1673F221400A8D1A49DD3A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C8B886F9E1F1B80541B71EBB /* Assets.xcassets */; };
@@ -22,39 +21,25 @@
 		38ED5FCEBE988784BBD53B39 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90D0A3B282B7C90839114AF4 /* Permissions.swift */; };
 		439C26FC69748B8933558D76 /* WorkerLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCC7D70E91572E2DA360072 /* WorkerLines.swift */; };
 		49B00FFB8793715A5C472082 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = C2B17B6DA5FC7BA56C01CB04 /* GoogleSignIn */; };
-		4B16A21667BFF23E53C018FE /* PropertySetupChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01322E99BE823206B486ABFC /* PropertySetupChat.swift */; };
 		4C1744C4D86D67671B6FB0A4 /* SetupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3EAE4F84DB41245D22FFE74 /* SetupModel.swift */; };
-		4E4E5E8F0B707D95ABD220FA /* Indiranagar 14.pdf in Resources */ = {isa = PBXBuildFile; fileRef = 35FB579A9438E3FDF4280BBD /* Indiranagar 14.pdf */; };
-		50D1B9C271D10D0249A70441 /* ManagedWorkerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DC10EF25C9605FC1211BA1 /* ManagedWorkerView.swift */; };
 		53AC6969AF2A5033C061C03B /* OwnerMoney.swift in Sources */ = {isa = PBXBuildFile; fileRef = A122ABB342548477CC103E4E /* OwnerMoney.swift */; };
 		5C4258744C0A13034E936D75 /* CommunityPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6AEB6E84EBBFED9993A8936 /* CommunityPlaces.swift */; };
 		60D829A089756F129DFE81D7 /* IdentifiedCollections in Frameworks */ = {isa = PBXBuildFile; productRef = 54A5AA5B708BD0F2736DC6A8 /* IdentifiedCollections */; };
 		6DD78611433ABA0B7FEE1CA3 /* CommunityBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C9140A73F2730A36001050 /* CommunityBoard.swift */; };
 		78D89050044BC15763BF02C4 /* OwnerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 925BECCAF26349E553CA3A16 /* OwnerView.swift */; };
-		7EDE7A437E07F7E3048FB281 /* Palm Meadows Villa 21.pdf in Resources */ = {isa = PBXBuildFile; fileRef = 6A1259D360F5EBCC934782D4 /* Palm Meadows Villa 21.pdf */; };
 		7F6FEF2B00B9E55CA07720AE /* Collections in Frameworks */ = {isa = PBXBuildFile; productRef = 9B5477800CBC5C7E1413363D /* Collections */; };
 		8148CD6D709E27190F09CB9E /* Tagged in Frameworks */ = {isa = PBXBuildFile; productRef = BBB244808EA15DAC356EA2D0 /* Tagged */; };
 		82FFDC351ABB428FCFEB5836 /* SetupCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59B7A686B76B622CE483AA0F /* SetupCards.swift */; };
 		87D26D208DA9C1C9D466C013 /* GateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FDD6AA1F46D6EA6208CA03F /* GateViews.swift */; };
-		88CC84EC28B619CA3EB07224 /* Bay Breeze A-101.pdf in Resources */ = {isa = PBXBuildFile; fileRef = 2A3CC75347CD05E689A01638 /* Bay Breeze A-101.pdf */; };
 		88F3DEAEEB4F3EEC92C2BC30 /* SetupChatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 510521CE14F994D2667792B8 /* SetupChatController.swift */; };
-		8F5DBDFAAA66462BCEFD0DDA /* Palm Meadows Villa 7.pdf in Resources */ = {isa = PBXBuildFile; fileRef = C4E1DB047A719F06901DDEF8 /* Palm Meadows Villa 7.pdf */; };
 		A79FD91A8C3FAE6DF0BB7A9B /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 09B8AA93980778D800FEDB46 /* Dependencies */; };
 		AD88D80D3B41B9896D9067D2 /* TaskAssign.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C72A070A0F13041FC45506 /* TaskAssign.swift */; };
-		B24E5F8879FD36A6E9215645 /* PropertyBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D67808CD77038038FCF271F /* PropertyBook.swift */; };
 		B79A0D4349D078C722D95326 /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 5FD9194F2FBB240B0435AFE8 /* Nuke */; };
 		BCE637D5672A0532F391B789 /* VoiceInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6095098F49C0435D468C82D6 /* VoiceInput.swift */; };
-		CA2D612CE4A4261C92F32891 /* Palm Meadows Villa 18.pdf in Resources */ = {isa = PBXBuildFile; fileRef = A458B1A6BECC8EAA506C2B87 /* Palm Meadows Villa 18.pdf */; };
 		CA72637C745997B3CBD895AE /* HouseholdStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4A31CED5ABBF5EE695E6DF /* HouseholdStore.swift */; };
-		CB09FD1D0CDAECDF1EB3A33B /* Kalakshetra 3.pdf in Resources */ = {isa = PBXBuildFile; fileRef = 7A5FA5EAEF9CD5A10EC4FA8E /* Kalakshetra 3.pdf */; };
-		D4A81C0E6B2F49A1B7C35E90 /* Sreshta Samudra A-201.pdf in Resources */ = {isa = PBXBuildFile; fileRef = E7B92D1F4C6A48B0A5D83F21 /* Sreshta Samudra A-201.pdf */; };
-		C3E81A4B7D2F49C0A6B15E82 /* Sea Breeze.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F1A24C6D8E3B40A9B7C25D13 /* Sea Breeze.pdf */; };
-		A9D42E7C1B6F48A0C5E83F24 /* VT-TRY.pdf in Resources */ = {isa = PBXBuildFile; fileRef = B8C53F2A9D1E47B6A4F70C35 /* VT-TRY.pdf */; };
 		CD099DC2CFD768EF66A871C3 /* GooglePlacesSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 6B67CDBE6127F47F2879F420 /* GooglePlacesSwift */; };
 		CD9DA9E77E1270F3F77022D5 /* Place.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDAE35C57479EC15EC7692A /* Place.swift */; };
-		D41B2A0A60B3B35197B25B70 /* PropertyManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B0A68F6D495AD75E65E8C7 /* PropertyManagerView.swift */; };
 		DC1CD4E8A9FB0B0C1F5502E4 /* Clocks in Frameworks */ = {isa = PBXBuildFile; productRef = 11259465985CD21370AD7463 /* Clocks */; };
-		E2C35CB342A1E08A8AA34AB3 /* Bay Breeze A-102.pdf in Resources */ = {isa = PBXBuildFile; fileRef = 52798B2C59B46CF5B71BC7F5 /* Bay Breeze A-102.pdf */; };
 		E3106FF2FB1F5DBE15ECC3E5 /* InterVariable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9D0981AED83AA0D80D36F24D /* InterVariable.ttf */; };
 		E48DA0591DC30C2EB5B71A77 /* OwnerAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8534A5C64C2E86E6019B27D9 /* OwnerAuth.swift */; };
 		E694C076C2F79D81F9208B1E /* ChatLayout in Frameworks */ = {isa = PBXBuildFile; productRef = B7685F028B8288C56C7BE88B /* ChatLayout */; };
@@ -64,47 +49,32 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		01322E99BE823206B486ABFC /* PropertySetupChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropertySetupChat.swift; sourceTree = "<group>"; };
 		216543740DAC9F58EF0F968C /* ChatCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCloud.swift; sourceTree = "<group>"; };
 		24922B6FB290599054AC5869 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2511A139E0DCD2193D4B307C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		2A3CC75347CD05E689A01638 /* Bay Breeze A-101.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Bay Breeze A-101.pdf"; sourceTree = "<group>"; };
-		35FB579A9438E3FDF4280BBD /* Indiranagar 14.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Indiranagar 14.pdf"; sourceTree = "<group>"; };
-		45DC10EF25C9605FC1211BA1 /* ManagedWorkerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagedWorkerView.swift; sourceTree = "<group>"; };
 		4B3BE5773ABEFA54C5A73015 /* DemoHomes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoHomes.swift; sourceTree = "<group>"; };
 		510521CE14F994D2667792B8 /* SetupChatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupChatController.swift; sourceTree = "<group>"; };
-		52798B2C59B46CF5B71BC7F5 /* Bay Breeze A-102.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Bay Breeze A-102.pdf"; sourceTree = "<group>"; };
 		59B7A686B76B622CE483AA0F /* SetupCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupCards.swift; sourceTree = "<group>"; };
 		6095098F49C0435D468C82D6 /* VoiceInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInput.swift; sourceTree = "<group>"; };
 		6241638125A44A5321F8ECD0 /* StaffAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StaffAccess.swift; sourceTree = "<group>"; };
-		66B0A68F6D495AD75E65E8C7 /* PropertyManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropertyManagerView.swift; sourceTree = "<group>"; };
-		6A1259D360F5EBCC934782D4 /* Palm Meadows Villa 21.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Palm Meadows Villa 21.pdf"; sourceTree = "<group>"; };
 		6DAD9F96F7DDE73DCCECB7A5 /* Ternt.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Ternt.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6F4A31CED5ABBF5EE695E6DF /* HouseholdStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdStore.swift; sourceTree = "<group>"; };
 		6FDD6AA1F46D6EA6208CA03F /* GateViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GateViews.swift; sourceTree = "<group>"; };
 		727100400D2DF3C2854FA64D /* TerntApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerntApp.swift; sourceTree = "<group>"; };
 		79C9140A73F2730A36001050 /* CommunityBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityBoard.swift; sourceTree = "<group>"; };
-		7A5FA5EAEF9CD5A10EC4FA8E /* Kalakshetra 3.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Kalakshetra 3.pdf"; sourceTree = "<group>"; };
-		E7B92D1F4C6A48B0A5D83F21 /* Sreshta Samudra A-201.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Sreshta Samudra A-201.pdf"; sourceTree = "<group>"; };
-		F1A24C6D8E3B40A9B7C25D13 /* Sea Breeze.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Sea Breeze.pdf"; sourceTree = "<group>"; };
-		B8C53F2A9D1E47B6A4F70C35 /* VT-TRY.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "VT-TRY.pdf"; sourceTree = "<group>"; };
 		80DDE02E9047E8505FFB7DE4 /* HouseholdAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdAI.swift; sourceTree = "<group>"; };
 		8534A5C64C2E86E6019B27D9 /* OwnerAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerAuth.swift; sourceTree = "<group>"; };
 		8BDAE35C57479EC15EC7692A /* Place.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Place.swift; sourceTree = "<group>"; };
-		8D67808CD77038038FCF271F /* PropertyBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropertyBook.swift; sourceTree = "<group>"; };
 		8FE4B76DA7A0CC18C0D82C33 /* Ternt.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ternt.entitlements; sourceTree = "<group>"; };
 		90D0A3B282B7C90839114AF4 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		925BECCAF26349E553CA3A16 /* OwnerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerView.swift; sourceTree = "<group>"; };
 		9BDDBB72A9E0093CCD82027D /* GoogleOAuth.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = GoogleOAuth.plist; sourceTree = "<group>"; };
 		9D0981AED83AA0D80D36F24D /* InterVariable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = InterVariable.ttf; sourceTree = "<group>"; };
 		A122ABB342548477CC103E4E /* OwnerMoney.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerMoney.swift; sourceTree = "<group>"; };
-		A458B1A6BECC8EAA506C2B87 /* Palm Meadows Villa 18.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Palm Meadows Villa 18.pdf"; sourceTree = "<group>"; };
 		BCCC7D70E91572E2DA360072 /* WorkerLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerLines.swift; sourceTree = "<group>"; };
 		C3EAE4F84DB41245D22FFE74 /* SetupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupModel.swift; sourceTree = "<group>"; };
-		C4E1DB047A719F06901DDEF8 /* Palm Meadows Villa 7.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Palm Meadows Villa 7.pdf"; sourceTree = "<group>"; };
 		C8B886F9E1F1B80541B71EBB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CE9D6AD76B9F18CE404E5D8E /* HouseholdCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseholdCloud.swift; sourceTree = "<group>"; };
-		D0DFB2A87657782EB37A0C62 /* Palm Meadows Villa 12.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "Palm Meadows Villa 12.pdf"; sourceTree = "<group>"; };
 		D250FDB8970182C153708EE0 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		D6AEB6E84EBBFED9993A8936 /* CommunityPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityPlaces.swift; sourceTree = "<group>"; };
 		E6C72A070A0F13041FC45506 /* TaskAssign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskAssign.swift; sourceTree = "<group>"; };
@@ -169,7 +139,6 @@
 				6F4A31CED5ABBF5EE695E6DF /* HouseholdStore.swift */,
 				D250FDB8970182C153708EE0 /* Models.swift */,
 				8BDAE35C57479EC15EC7692A /* Place.swift */,
-				8D67808CD77038038FCF271F /* PropertyBook.swift */,
 				6095098F49C0435D468C82D6 /* VoiceInput.swift */,
 			);
 			path = Domain;
@@ -195,11 +164,8 @@
 			isa = PBXGroup;
 			children = (
 				80DDE02E9047E8505FFB7DE4 /* HouseholdAI.swift */,
-				45DC10EF25C9605FC1211BA1 /* ManagedWorkerView.swift */,
 				A122ABB342548477CC103E4E /* OwnerMoney.swift */,
 				925BECCAF26349E553CA3A16 /* OwnerView.swift */,
-				66B0A68F6D495AD75E65E8C7 /* PropertyManagerView.swift */,
-				01322E99BE823206B486ABFC /* PropertySetupChat.swift */,
 				E6C72A070A0F13041FC45506 /* TaskAssign.swift */,
 				FA0A150CDA58943702857E59 /* WorkerLanguage.swift */,
 				BCCC7D70E91572E2DA360072 /* WorkerLines.swift */,
@@ -212,7 +178,6 @@
 			children = (
 				FF177F320ADA918B73B0AFCD /* App */,
 				4132F93155A7960312FD8772 /* Auth */,
-				68252704478C3E54DE5DD6F6 /* Contracts */,
 				473410F2294C0B9925FDC7F0 /* Design */,
 				446C189BCCB0273F8ED45D4C /* Domain */,
 				D31C35D90AF2392AA1484261 /* Fonts */,
@@ -225,24 +190,6 @@
 				8FE4B76DA7A0CC18C0D82C33 /* Ternt.entitlements */,
 			);
 			path = Ternt;
-			sourceTree = "<group>";
-		};
-		68252704478C3E54DE5DD6F6 /* Contracts */ = {
-			isa = PBXGroup;
-			children = (
-				2A3CC75347CD05E689A01638 /* Bay Breeze A-101.pdf */,
-				52798B2C59B46CF5B71BC7F5 /* Bay Breeze A-102.pdf */,
-				35FB579A9438E3FDF4280BBD /* Indiranagar 14.pdf */,
-				7A5FA5EAEF9CD5A10EC4FA8E /* Kalakshetra 3.pdf */,
-				C4E1DB047A719F06901DDEF8 /* Palm Meadows Villa 7.pdf */,
-				D0DFB2A87657782EB37A0C62 /* Palm Meadows Villa 12.pdf */,
-				A458B1A6BECC8EAA506C2B87 /* Palm Meadows Villa 18.pdf */,
-				6A1259D360F5EBCC934782D4 /* Palm Meadows Villa 21.pdf */,
-				E7B92D1F4C6A48B0A5D83F21 /* Sreshta Samudra A-201.pdf */,
-				F1A24C6D8E3B40A9B7C25D13 /* Sea Breeze.pdf */,
-				B8C53F2A9D1E47B6A4F70C35 /* VT-TRY.pdf */,
-			);
-			path = Contracts;
 			sourceTree = "<group>";
 		};
 		7976055D6ED3391DD3FC0E15 /* Gate */ = {
@@ -368,19 +315,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B1673F221400A8D1A49DD3A /* Assets.xcassets in Resources */,
-				88CC84EC28B619CA3EB07224 /* Bay Breeze A-101.pdf in Resources */,
-				E2C35CB342A1E08A8AA34AB3 /* Bay Breeze A-102.pdf in Resources */,
 				335BF8E2932B893531B67188 /* GoogleOAuth.plist in Resources */,
-				4E4E5E8F0B707D95ABD220FA /* Indiranagar 14.pdf in Resources */,
 				E3106FF2FB1F5DBE15ECC3E5 /* InterVariable.ttf in Resources */,
-				CB09FD1D0CDAECDF1EB3A33B /* Kalakshetra 3.pdf in Resources */,
-				27007B518D5D4033645683E4 /* Palm Meadows Villa 12.pdf in Resources */,
-				CA2D612CE4A4261C92F32891 /* Palm Meadows Villa 18.pdf in Resources */,
-				7EDE7A437E07F7E3048FB281 /* Palm Meadows Villa 21.pdf in Resources */,
-				8F5DBDFAAA66462BCEFD0DDA /* Palm Meadows Villa 7.pdf in Resources */,
-				D4A81C0E6B2F49A1B7C35E90 /* Sreshta Samudra A-201.pdf in Resources */,
-				C3E81A4B7D2F49C0A6B15E82 /* Sea Breeze.pdf in Resources */,
-				A9D42E7C1B6F48A0C5E83F24 /* VT-TRY.pdf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -399,16 +335,12 @@
 				086E062D723007E2C0DCCB12 /* HouseholdAI.swift in Sources */,
 				072B11BE6EFD04150F76D39A /* HouseholdCloud.swift in Sources */,
 				CA72637C745997B3CBD895AE /* HouseholdStore.swift in Sources */,
-				50D1B9C271D10D0249A70441 /* ManagedWorkerView.swift in Sources */,
 				EE30747B9E659C853BBA0A6B /* Models.swift in Sources */,
 				E48DA0591DC30C2EB5B71A77 /* OwnerAuth.swift in Sources */,
 				53AC6969AF2A5033C061C03B /* OwnerMoney.swift in Sources */,
 				78D89050044BC15763BF02C4 /* OwnerView.swift in Sources */,
 				38ED5FCEBE988784BBD53B39 /* Permissions.swift in Sources */,
 				CD9DA9E77E1270F3F77022D5 /* Place.swift in Sources */,
-				B24E5F8879FD36A6E9215645 /* PropertyBook.swift in Sources */,
-				D41B2A0A60B3B35197B25B70 /* PropertyManagerView.swift in Sources */,
-				4B16A21667BFF23E53C018FE /* PropertySetupChat.swift in Sources */,
 				82FFDC351ABB428FCFEB5836 /* SetupCards.swift in Sources */,
 				88F3DEAEEB4F3EEC92C2BC30 /* SetupChatController.swift in Sources */,
 				4C1744C4D86D67671B6FB0A4 /* SetupModel.swift in Sources */,

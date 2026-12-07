@@ -988,6 +988,12 @@ struct OwnerMoneyDash: View {
     }
 }
 
+func grouped(_ amount: Int) -> String {
+    let format = NumberFormatter()
+    format.numberStyle = .decimal
+    return format.string(from: NSNumber(value: amount)) ?? "\(amount)"
+}
+
 enum OwnerMoneyInk {
     static let gain = Color(red: 0.40, green: 0.86, blue: 0.58)
     static let loss = Color(red: 0.95, green: 0.45, blue: 0.62)
