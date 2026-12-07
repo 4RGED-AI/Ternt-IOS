@@ -103,14 +103,14 @@ struct Palette: Equatable {
     )
 
     static let dark = Palette(
-        canvas: Color(white: 0.07),
-        surface: Color(white: 0.12),
+        canvas: Color(red: 0.04, green: 0.05, blue: 0.08),
+        surface: Color(red: 0.09, green: 0.10, blue: 0.14),
         ink: Color(white: 0.96),
-        secondary: Color(white: 0.68),
-        tertiary: Color(white: 0.50),
+        secondary: Color(white: 0.72),
+        tertiary: Color(white: 0.55),
         line: Color(white: 0.28),
-        fill: Color(white: 0.16),
-        fillStrong: Color(white: 0.22),
+        fill: Color(red: 0.13, green: 0.14, blue: 0.18),
+        fillStrong: Color(red: 0.17, green: 0.18, blue: 0.23),
         inverse: Color(white: 0.96),
         onInverse: Color(white: 0.09)
     )
@@ -276,5 +276,102 @@ struct NorthernWord: View {
         Text("TRYTERN")
             .font(InterFont.font(size: size, weight: weight))
             .tracking(tracking)
+    }
+}
+
+/// Glass for the bottom menu. Built again when the app returns, because the system glass shape goes stale in the background.
+struct DockGlass: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var generation = 0
+
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
+            .environment(\.colorScheme, palette == .dark ? .dark : .light)
+            .id(generation)
+            .allowsHitTesting(false)
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                generation += 1
+            }
+    }
+}
+
+enum DockClearance {
+    /// How far the dock reaches above the home indicator. The dock stays on the glass line; this only lets the page scroll clear of it.
+    static func overlap(bar: CGFloat, gap: CGFloat, safeBottom: CGFloat) -> CGFloat {
+        max(0, bar + gap - safeBottom)
+    }
+}
+
+extension View {
+    /// Lines the bottom scroll edge up with the dock so the last row can scroll clear and fade under it.
+    func dockClearance(_ overlap: CGFloat) -> some View {
+        safeAreaBar(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: overlap)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Paints the animated sky behind this page. Stays inside the page, so bars and insets keep their size.
+    func pageSky() -> some View { modifier(PageSky()) }
+
+    func ternToolbar() -> some View { modifier(TernToolbar()) }
+}
+
+/// The generated green-and-blue aurora photograph. Lined up to the screen so neighboring pages show one picture.
+struct AuroraSky: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let screen = UIScreen.main.bounds.size
+            Image(palette == .dark ? "AuroraField" : "AuroraDay")
+                .resizable()
+                .scaledToFill()
+                .frame(width: screen.width, height: screen.height, alignment: .center)
+                .overlay {
+                    if palette == .dark {
+                        Color(red: 0.01, green: 0.03, blue: 0.06).opacity(0.62)
+                    } else {
+                        Color.white.opacity(0.38)
+                    }
+                }
+                .frame(width: screen.width, height: screen.height)
+                .offset(x: -origin.x, y: -origin.y)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct PageSkyFill: View {
+    var body: some View {
+        AuroraSky()
+            .ignoresSafeArea()
+    }
+}
+
+private struct PageSky: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .background {
+                AuroraSky()
+                    .ignoresSafeArea()
+            }
+    }
+}
+
+private struct TernToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
     }
 }

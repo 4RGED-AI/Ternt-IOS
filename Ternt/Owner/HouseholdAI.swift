@@ -23,9 +23,9 @@ final class HouseholdBrain {
             return "Apple Intelligence isn't ready on this iPhone yet."
         }
 
-        let transcript = earlier.map { ($0.mine ? "Manager: " : "Trytern: ") + $0.text }
+        let transcript = earlier.map { ($0.mine ? "Owner: " : "Trytern: ") + $0.text }
             .joined(separator: "\n")
-        let prompt = transcript.isEmpty ? message : transcript + "\nManager: " + message
+        let prompt = transcript.isEmpty ? message : transcript + "\nOwner: " + message
         let session = LanguageModelSession(instructions: instructions(for: home))
         do {
             let response = try await session.respond(to: prompt)
@@ -43,7 +43,7 @@ final class HouseholdBrain {
             return "\(task.title) · \(task.detail) · \(who)"
         }.joined(separator: "; ")
         return """
-        You are Trytern, the assistant for a household manager in India. \
+        You are Trytern, the assistant for a household owner in India. \
         Answer in short, plain sentences. Use only the household below. \
         Do not invent people, rooms, or tasks. \
         Home: \(home.name). Helpers: \(people.isEmpty ? "none yet" : people). \

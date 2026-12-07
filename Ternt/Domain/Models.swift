@@ -82,6 +82,7 @@ enum RoomNames {
 enum Role: String, Codable, Hashable {
     case owner
     case worker
+    case propertyManager
 }
 
 enum Gender: String, CaseIterable, Identifiable, Codable {
@@ -192,7 +193,7 @@ struct PortalPerson: Identifiable, Hashable, Codable {
     var incentive: String = "0"
     /// Calendar weekdays the worker is on. 1 is Sunday through 7 is Saturday.
     var days: [Int] = []
-    /// Public portrait set by the manager, or by the worker when the manager has not set one.
+    /// Public portrait set by the owner, or by the worker when the owner has not set one.
     var portrait: String = ""
 
     var kind: WorkerKind? {
@@ -211,6 +212,15 @@ struct PortalPerson: Identifiable, Hashable, Codable {
     var dayLabel: String {
         let names = ["", "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
         return [2, 3, 4, 5, 6, 7, 1].filter { days.contains($0) }.map { names[$0] }.joined(separator: " ")
+    }
+
+    /// One day of the monthly salary. An unset week is treated as every day, about 30 days a month.
+    var dayPay: String {
+        let monthly = Int(salary.filter(\.isNumber)) ?? 0
+        guard monthly > 0 else { return "" }
+        let week = days.isEmpty ? 7 : min(7, Set(days).count)
+        let monthDays = max(1, Int((Double(week) * 52.0 / 12.0).rounded()))
+        return String(monthly / monthDays)
     }
 
     /// Drivers only take car tasks; everyone else only takes room tasks.
@@ -541,12 +551,15 @@ struct PortalMember: Identifiable, Hashable, Codable {
     var name: String
     var relation: String
     var born: Date?
+    /// The person who looks after the family. Everyone else is family.
+    var primary: Bool = false
 
-    init(id: String, name: String, relation: String = "", born: Date? = nil) {
+    init(id: String, name: String, relation: String = "", born: Date? = nil, primary: Bool = false) {
         self.id = id
         self.name = name
         self.relation = relation
         self.born = born
+        self.primary = primary
     }
 
     var ageLabel: String {
@@ -561,7 +574,7 @@ struct PortalMember: Identifiable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, relation, born
+        case id, name, relation, born, primary
     }
 
     init(from decoder: Decoder) throws {
@@ -570,6 +583,7 @@ struct PortalMember: Identifiable, Hashable, Codable {
         name = try container.decode(String.self, forKey: .name)
         relation = try container.decodeIfPresent(String.self, forKey: .relation) ?? ""
         born = try container.decodeIfPresent(Date.self, forKey: .born)
+        primary = try container.decodeIfPresent(Bool.self, forKey: .primary) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -578,6 +592,102 @@ struct PortalMember: Identifiable, Hashable, Codable {
         try container.encode(name, forKey: .name)
         try container.encode(relation, forKey: .relation)
         try container.encodeIfPresent(born, forKey: .born)
+        try container.encode(primary, forKey: .primary)
+    }
+}
+
+struct FamilyCare: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var when: String
+    var done: Bool
+}
+
+/// The owner's family. One list for the person, shared by every home they keep.
+struct FamilyPerson: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var relation: String
+    var born: Date?
+    var primary: Bool
+    var note: String
+    var care: [FamilyCare]
+    var portrait: String
+    var female: Bool
+    /// The other person in the couple. Empty when they have no spouse.
+    var spouseID: String
+    /// Parents of this person. Children of a couple list both.
+    var parentIDs: [String]
+    /// Owner access to every property on this account.
+    var accessAll: Bool
+    /// Owner access to these homes when accessAll is false.
+    var accessHomeIDs: [String]
+
+    init(id: String, name: String, relation: String = "", born: Date? = nil, primary: Bool = false, note: String = "", care: [FamilyCare] = [], portrait: String = "", female: Bool = false, spouseID: String = "", parentIDs: [String] = [], accessAll: Bool = false, accessHomeIDs: [String] = []) {
+        self.id = id
+        self.name = name
+        self.relation = relation
+        self.born = born
+        self.primary = primary
+        self.note = note
+        self.care = care
+        self.portrait = portrait
+        self.female = female
+        self.spouseID = spouseID
+        self.parentIDs = parentIDs
+        self.accessAll = accessAll
+        self.accessHomeIDs = accessHomeIDs
+    }
+
+    var ageLabel: String {
+        guard let born else { return "" }
+        let years = Calendar.current.dateComponents([.year], from: born, to: Date()).year ?? 0
+        guard years > 0 else { return "Under 1" }
+        return years == 1 ? "1 year" : "\(years) years"
+    }
+
+    var line: String {
+        [relation, ageLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var givenName: String {
+        name.split(separator: " ").first.map(String.init) ?? name
+    }
+}
+
+enum Kinship {
+    /// How `person` is related to `viewer`. A stored label is never reused from someone else's point of view.
+    static func title(of personID: String, seenBy viewerID: String, family: [FamilyPerson]) -> String {
+        guard personID != viewerID,
+              let person = family.first(where: { $0.id == personID }),
+              let viewer = family.first(where: { $0.id == viewerID }) else { return "" }
+        if viewer.spouseID == person.id { return person.female ? "Wife" : "Husband" }
+        if viewer.parentIDs.contains(person.id) { return person.female ? "Mother" : "Father" }
+        if person.parentIDs.contains(viewer.id) { return person.female ? "Daughter" : "Son" }
+        if siblings(person, viewer) { return person.female ? "Sister" : "Brother" }
+        if let spouse = family.first(where: { $0.id == viewer.spouseID }), spouse.parentIDs.contains(person.id) {
+            return person.female ? "Mother-in-law" : "Father-in-law"
+        }
+        if family.contains(where: { $0.parentIDs.contains(viewer.id) && $0.spouseID == person.id }) {
+            return person.female ? "Daughter-in-law" : "Son-in-law"
+        }
+        if let parent = family.first(where: { viewer.parentIDs.contains($0.id) && $0.parentIDs.contains(person.id) }) {
+            let side = parent.female ? "Maternal" : "Paternal"
+            return "\(side) \(person.female ? "grandmother" : "grandfather")"
+        }
+        if family.contains(where: { $0.parentIDs.contains(viewer.id) && person.parentIDs.contains($0.id) }) {
+            return person.female ? "Granddaughter" : "Grandson"
+        }
+        if family.contains(where: { viewer.parentIDs.contains($0.id) && siblings(person, $0) }) {
+            return person.female ? "Aunt" : "Uncle"
+        }
+        return "Family"
+    }
+
+    private static func siblings(_ person: FamilyPerson, _ other: FamilyPerson) -> Bool {
+        let left = Set(person.parentIDs)
+        let right = Set(other.parentIDs)
+        return person.id != other.id && !left.isEmpty && !left.isDisjoint(with: right)
     }
 }
 
@@ -623,6 +733,7 @@ struct PortalHome: Identifiable, Hashable {
                 && person.name != "You"
                 && person.detail != "Owner"
                 && person.detail != "Manager"
+                && person.detail != "Owner"
                 && Gender.allCases.allSatisfy { $0.title != person.detail }
         }
     }
@@ -929,6 +1040,7 @@ enum Prompt: Equatable, Hashable {
         switch role {
         case .owner: [.name, .home, .rooms, .workers, .car, .tasks, .pay, .more]
         case .worker: [.skill, .area, .workerShare]
+        case .propertyManager: []
         }
     }
 }

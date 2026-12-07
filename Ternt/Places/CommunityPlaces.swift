@@ -155,14 +155,17 @@ private final class LocationBox: NSObject, CLLocationManagerDelegate {
     private var started = false
 
     func fix() async -> MapPoint? {
-        manager.delegate = self
-        return await withCheckedContinuation { continuation in
+        await withCheckedContinuation { continuation in
             self.continuation = continuation
+            manager.delegate = self
             let status = manager.authorizationStatus
             if status == .notDetermined {
                 manager.requestWhenInUseAuthorization()
             } else {
                 handle(status)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                self?.finish(nil)
             }
         }
     }
@@ -197,7 +200,12 @@ private final class LocationBox: NSObject, CLLocationManagerDelegate {
     }
 
     private func finish(_ point: MapPoint?) {
-        continuation?.resume(returning: point)
-        continuation = nil
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.finish(point) }
+            return
+        }
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(returning: point)
     }
 }

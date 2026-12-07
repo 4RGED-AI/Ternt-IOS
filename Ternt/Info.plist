@@ -8,6 +8,10 @@
 	<string>Choose a photo when this device has no camera.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>PlacesAPIKey</key>
 	<string>AIzaSyBBTML3hLUXWLXUYda_s-rxG5C9OOn6UyM</string>
 	<key>GIDClientID</key>

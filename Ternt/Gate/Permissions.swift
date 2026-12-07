@@ -123,7 +123,7 @@ struct PermissionsView: View {
             .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(palette.canvas.ignoresSafeArea())
+        .pageSky()
         .onChange(of: phase) { _, phase in
             if phase == .active { revision += 1 }
         }

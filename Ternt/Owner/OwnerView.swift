@@ -4,11 +4,12 @@ import Contacts
 import ContactsUI
 import PhotosUI
 import SwiftUI
+import Translation
 import UIKit
 import UniformTypeIdentifiers
 
 private enum OwnerSection: Hashable {
-    case home, finance, people, groceries, work, community, ai
+    case home, finance, people, groceries, work, community, life, ai
 }
 
 struct OwnerView: View {
@@ -18,16 +19,13 @@ struct OwnerView: View {
     @State private var menu = false
     @State private var ai = false
     @State private var safeBottom: CGFloat = 34
+    @State private var ledger = OwnerLedger()
 
     var body: some View {
         ZStack(alignment: .bottom) {
             sectionPage
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear
-                        .frame(height: max(0, OwnerDock.barHeight + OwnerDock.screenGap - safeBottom))
-                        .allowsHitTesting(false)
-                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .dockClearance(DockClearance.overlap(bar: OwnerDock.barHeight, gap: OwnerDock.screenGap, safeBottom: safeBottom))
             ZStack(alignment: .bottom) {
                 if menu {
                     Color.black.opacity(0.001)
@@ -51,7 +49,8 @@ struct OwnerView: View {
             }
             .allowsHitTesting(false)
         }
-        .background(palette.canvas)
+        .pageSky()
+        .environment(ledger)
         .sheet(isPresented: $ai) {
             AIChatDrawer()
         }
@@ -68,13 +67,14 @@ struct OwnerView: View {
     @ViewBuilder
     private var sectionPage: some View {
         switch section {
-        case .home: HomeTab()
+        case .home: HomeTab(section: $section)
         case .finance: FinanceTab()
         case .people: PeopleTab()
         case .groceries: GroceriesTab()
         case .work: WorkTab()
         case .community: CommunityTab()
-        case .ai: HomeTab()
+        case .life: LifeTab()
+        case .ai: HomeTab(section: $section)
         }
     }
 
@@ -94,7 +94,9 @@ private struct OwnerDock: View {
     @Binding var section: OwnerSection
     @Binding var menu: Bool
     var openAI: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
     @State private var touched: OwnerSection?
     @State private var rowsShown = false
     @State private var pillHeight: CGFloat = OwnerDock.barHeight
@@ -109,6 +111,16 @@ private struct OwnerDock: View {
     /// Gap from the physical bottom edge. Sits with the system glass bar, fully on screen.
     static let screenGap: CGFloat = 21
 
+    /// How far the dock covers the page above the home indicator.
+    static var lift: CGFloat {
+        let bottom = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { $0.isKeyWindow }?
+            .safeAreaInsets.bottom ?? 34
+        return DockClearance.overlap(bar: barHeight, gap: screenGap, safeBottom: bottom)
+    }
+
     private let pinned: [OwnerDockItem] = [
         OwnerDockItem(section: .home, label: "Dashboard", symbol: "square.grid.2x2"),
         OwnerDockItem(section: .finance, label: "Finance", symbol: "indianrupeesign"),
@@ -120,6 +132,7 @@ private struct OwnerDock: View {
         OwnerDockItem(section: .finance, label: "Finance", symbol: "indianrupeesign"),
         OwnerDockItem(section: .groceries, label: "Groceries", symbol: "cart"),
         OwnerDockItem(section: .work, label: "Home", symbol: "house"),
+        OwnerDockItem(section: .life, label: "Lifes", symbol: "person.2"),
         OwnerDockItem(section: .community, label: "Community", symbol: "person.3")
     ]
 
@@ -144,11 +157,7 @@ private struct OwnerDock: View {
 
     private var dockPill: some View {
         ZStack(alignment: .bottom) {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
-                .environment(\.colorScheme, palette == .dark ? .dark : .light)
-                .allowsHitTesting(false)
+            DockGlass()
             menuPanel
                 .frame(height: menuHeight, alignment: .bottom)
                 .opacity(rowsShown ? 1 : 0)
@@ -213,6 +222,16 @@ private struct OwnerDock: View {
                 Color.clear
                     .onAppear { setBarWidth(geo.size.width) }
                     .onChange(of: geo.size.width) { _, next in setBarWidth(next) }
+                    .onChange(of: scenePhase) { _, phase in
+                        guard phase == .active else { return }
+                        setBarWidth(geo.size.width)
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            lens = restingSlot
+                            crossed = Int(restingSlot.rounded())
+                        }
+                    }
             }
             .allowsHitTesting(false)
         }
@@ -279,6 +298,14 @@ private struct OwnerDock: View {
                         .frame(width: 24)
                     Text(item.label)
                         .font(.body.weight(selected ? .semibold : .regular))
+                    if item.section == .community, app.pendingCovers(in: app.portal.active.community) > 0 {
+                        Text("\(app.pendingCovers(in: app.portal.active.community))")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(palette.onInverse)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(palette.inverse, in: Capsule())
+                    }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(selected ? palette.ink : palette.secondary)
@@ -421,22 +448,12 @@ private final class DockTick {
 }
 
 private struct FinanceTab: View {
-    @Environment(\.palette) private var palette
-
     var body: some View {
-        NavigationStack {
-            palette.canvas
-                .homeSwitcher()
-                .navigationTitle("Finance")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-                .toolbarBackground(palette.canvas, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-        }
+        OwnerFinancePage()
     }
 }
 
-private struct LineBubble: ViewModifier {
+struct LineBubble: ViewModifier {
     var mine: Bool
 
     func body(content: Content) -> some View {
@@ -454,7 +471,7 @@ private struct AIThread: Identifiable, Hashable {
     var lines: [AILine]
 }
 
-private struct AIChatDrawer: View {
+struct AIChatDrawer: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
@@ -754,7 +771,7 @@ private struct AIHistorySheet: View {
     }
 }
 
-private struct ComposerLayout: Layout {
+struct ComposerLayout: Layout {
     var expanded: Bool
     var spacing: CGFloat = 8
 
@@ -811,7 +828,7 @@ private struct ComposerLayout: Layout {
     }
 }
 
-private struct GrowingText: UIViewRepresentable {
+struct GrowingText: UIViewRepresentable {
     @Binding var text: String
     var ink: UIColor
     var tint: UIColor
@@ -1011,6 +1028,7 @@ private struct DaySwitch: View {
     @Binding var day: String?
     @Binding var open: Bool
     @Binding var frame: CGRect
+    var compact = false
     @Environment(\.palette) private var palette
 
     private var shown: Date {
@@ -1023,7 +1041,7 @@ private struct DaySwitch: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: compact ? 4 : 10) {
             step("chevron.left", delta: -1)
             Button {
                 open = true
@@ -1033,7 +1051,7 @@ private struct DaySwitch: View {
                     .foregroundStyle(today ? palette.ink : palette.secondary)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, compact ? 8 : 12)
                     .frame(height: 30)
                     .background(
                         palette == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92),
@@ -1043,7 +1061,7 @@ private struct DaySwitch: View {
             .buttonStyle(.plain)
             step("chevron.right", delta: 1)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, compact ? 2 : 8)
         .frame(height: 44)
         .glassEffect(.regular, in: .capsule)
         .environment(\.colorScheme, palette == .dark ? .dark : .light)
@@ -1069,7 +1087,7 @@ private struct DaySwitch: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(palette.ink)
-                .frame(width: 22, height: 44)
+                .frame(width: compact ? 16 : 22, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1199,27 +1217,29 @@ private enum HomeArea: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-private struct AuroraRing: View {
+struct AuroraRing: View {
     var progress: Double
     var diameter: CGFloat
     var line: CGFloat
     var font: CGFloat
+    @Environment(\.palette) private var palette
+
+    private var tint: Color {
+        Aurora.color(progress <= 0 ? 1 : progress)
+    }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(Color(red: 0.48, green: 0.40, blue: 0.82).opacity(0.22), lineWidth: line)
+                .stroke(tint.opacity(0.22), lineWidth: line)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(
-                    AngularGradient(gradient: Aurora.loop, center: .center),
-                    style: StrokeStyle(lineWidth: line, lineCap: progress >= 0.999 ? .butt : .round)
-                )
+                .stroke(tint, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text("\(Int((progress * 100).rounded()))%")
                 .font(.system(size: font, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(Aurora.color(progress))
+                .foregroundStyle(palette.ink)
                 .contentTransition(.numericText())
         }
         .frame(width: diameter, height: diameter)
@@ -1267,33 +1287,157 @@ private func works(_ person: PortalPerson, on day: String) -> Bool {
     return person.days.isEmpty || person.days.contains(weekday)
 }
 
+private func householdStaff(_ home: PortalHome) -> [PortalPerson] {
+    home.workers.filter { $0.kind != nil }
+}
+
+/// Tasks in this area for people who are actually on the selected day.
+private func dayTasks(_ home: PortalHome, _ area: HomeArea, day: String) -> [PortalTask] {
+    areaTasks(home, area).filter { task in
+        guard let person = home.workers.first(where: { $0.name.caseInsensitiveCompare(task.worker) == .orderedSame }) else { return true }
+        return works(person, on: day)
+    }
+}
+
+private func personTasks(_ person: PortalPerson, home: PortalHome, day: String) -> [PortalTask] {
+    HomeArea.allCases.flatMap { dayTasks(home, $0, day: day) }
+        .filter { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
+}
+
+private func taskPlace(_ task: PortalTask, home: PortalHome) -> String {
+    if !task.car.isEmpty {
+        let model = home.cars.first { $0.id == task.car }?.model ?? ""
+        return model.isEmpty ? "Car" : model
+    }
+    return task.room.isEmpty ? "Home" : task.room
+}
+
+private struct DashNeed: Identifiable {
+    var id: String
+    var title: String
+    var detail: String
+    var symbol: String
+    var proof: String
+}
+
+private struct OwnerUnitCare: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let units = app.propertyBook.units.filter(\.invited)
+        if !units.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(units) { unit in
+                    unitCard(unit)
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+    }
+
+    private func unitCard(_ unit: PropertyUnit) -> some View {
+        let jobs = app.propertyBook.jobs.filter { $0.unitID == unit.id && $0.kind == .maintenance }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(app.propertyBook.unitLabel(unit))
+                .font(.headline)
+                .foregroundStyle(palette.ink)
+            Text("On your account")
+                .font(.caption)
+                .foregroundStyle(palette.secondary)
+            HStack(spacing: 8) {
+                amount("Rent", unit.rent)
+                amount("Maint/mo", unit.maintenance)
+            }
+            Text("Maintenance")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.ink)
+            if jobs.isEmpty {
+                Text("Nothing raised for this unit yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.secondary)
+            } else {
+                ForEach(jobs) { job in
+                    HStack {
+                        Text(job.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                        Spacer(minLength: 8)
+                        Text(job.done ? "Done" : "Open")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.secondary)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func amount(_ title: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(palette.secondary)
+            Text(value == 0 ? "—" : "₹\(grouped(value))")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(palette.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 private struct HomeTab: View {
+    @Binding var section: OwnerSection
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var day: String? = DayStamp.key(.now)
-    @State private var homeWork = false
+    @State private var openedArea: HomeArea?
+    @State private var proof: ProofLink?
+    @State private var openingProof = ""
 
     var body: some View {
         let home = app.portal.active
         let selected = day ?? DayStamp.key(.now)
+        let away = awayPeople(home, day: selected)
+        let waiting = attention(home, day: selected)
         NavigationStack {
             ScrollView {
-                areaRow(day: selected, home: home)
-                    .padding(.top, 12)
-                    .padding(.bottom, 28)
+                VStack(spacing: 22) {
+                    OwnerInviteBanner()
+                    areaRow(day: selected, home: home)
+                    OwnerUnitCare()
+                    OwnerMoneyDash { section = .finance }
+                    if !waiting.isEmpty {
+                        attentionCard(waiting)
+                    }
+                    if !away.isEmpty {
+                        awayCard(away, home: home)
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .animation(.smooth(duration: 0.35), value: selected)
+                .animation(.smooth(duration: 0.35), value: home.id)
             }
-            .background(palette.canvas)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .pageSky()
+            .safeAreaBar(edge: .top, spacing: 0) {
                 NorthernWord(size: 14.3, tracking: 2.4)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
-                    .background(palette.canvas)
             }
             .ownerHeader(day: $day)
             .sensoryFeedback(.selection, trigger: day)
-            .navigationDestination(isPresented: $homeWork) {
-                HomeDayWorkers(day: day ?? DayStamp.key(.now))
+            .navigationDestination(item: $openedArea) { area in
+                AreaDayPage(day: day ?? DayStamp.key(.now), area: area)
+            }
+            .sheet(item: $proof) { link in
+                ProofView(url: link.url)
             }
         }
     }
@@ -1301,51 +1445,128 @@ private struct HomeTab: View {
     private func areaRow(day: String, home: PortalHome) -> some View {
         HStack(alignment: .top, spacing: 8) {
             ForEach(HomeArea.allCases) { area in
-                let tasks = areaTasks(home, area)
-                areaCircle(area.rawValue, progress: areaProgress(tasks, day: day, home: home), opens: area == .home)
+                let tasks = dayTasks(home, area, day: day)
+                areaCircle(area, progress: areaProgress(tasks, day: day, home: home))
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 22)
     }
 
-    private func areaCircle(_ title: String, progress: Double, opens: Bool) -> some View {
-        let mark = VStack(spacing: 8) {
-            AuroraRing(progress: progress, diameter: 72, line: 7, font: 15)
-            HStack(spacing: 3) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.ink)
-                    .lineLimit(1)
-                    .overlay(alignment: .trailing) {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(palette.tertiary)
-                            .alignmentGuide(.trailing) { $0[.leading] - 4 }
-                    }
+    private func areaCircle(_ area: HomeArea, progress: Double) -> some View {
+        let title = area.rawValue
+        let percent = Int((progress * 100).rounded())
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            openedArea = area
+        } label: {
+            VStack(spacing: 8) {
+                AuroraRing(progress: progress, diameter: 92, line: 9, font: 16)
+                HStack(spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(palette.tertiary)
+                                .alignmentGuide(.trailing) { $0[.leading] - 4 }
+                        }
+                }
             }
         }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(Int((progress * 100).rounded())) percent")
-        return Group {
-            if opens {
+        .accessibilityLabel("\(title), \(percent) percent")
+        .accessibilityHint("Shows \(title.lowercased()) workers for this day")
+    }
+
+    private func attentionCard(_ rows: [DashNeed]) -> some View {
+        DashGroup(title: "Needs you", count: rows.count) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    homeWork = true
+                    open(row)
                 } label: {
-                    mark
+                    DashLine(
+                        title: row.title,
+                        subtitle: row.detail,
+                        symbol: row.symbol,
+                        showsChevron: true,
+                        busy: openingProof == row.id
+                    )
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Shows workers for this day")
-            } else {
-                mark
+                if index < rows.count - 1 {
+                    DashRule(inset: 64)
+                }
             }
+        }
+    }
+
+    private func awayCard(_ people: [PortalPerson], home: PortalHome) -> some View {
+        DashGroup(title: "Off today", count: people.count) {
+            ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
+                DashLine(
+                    title: person.name,
+                    subtitle: person.kind?.rawValue ?? "",
+                    person: person,
+                    roster: home.workers.map(\.id),
+                    trailing: "Off"
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(person.name), \(person.kind?.rawValue ?? "Worker"), off")
+                if index < people.count - 1 {
+                    DashRule(inset: 64)
+                }
+            }
+        }
+    }
+
+    private func awayPeople(_ home: PortalHome, day: String) -> [PortalPerson] {
+        householdStaff(home)
+            .filter { !works($0, on: day) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func attention(_ home: PortalHome, day: String) -> [DashNeed] {
+        var rows: [DashNeed] = []
+        let waiting = app.pendingCovers(in: home.community)
+        if waiting > 0 {
+            let title = waiting == 1 ? "1 application to approve" : "\(waiting) applications to approve"
+            rows.append(DashNeed(id: "approve", title: title, detail: home.community, symbol: "person.2", proof: ""))
+        }
+        let photos = home.finished
+            .filter { $0.day == day && !$0.photo.isEmpty }
+            .sorted { $0.worker.localizedStandardCompare($1.worker) == .orderedAscending }
+        for shot in photos {
+            let who = shot.worker.isEmpty ? shot.place : shot.worker
+            rows.append(DashNeed(id: shot.id, title: shot.title, detail: who, symbol: "photo", proof: shot.photo))
+        }
+        return rows
+    }
+
+    private func open(_ row: DashNeed) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if row.id == "approve" {
+            section = .community
+            return
+        }
+        guard !row.proof.isEmpty else { return }
+        openingProof = row.id
+        Task {
+            if let url = try? await StaffAccess.proof(row.proof) {
+                proof = ProofLink(url: url)
+            }
+            openingProof = ""
         }
     }
 }
 
-private struct HomeDayWorkers: View {
+private struct AreaDayPage: View {
     var day: String
+    var area: HomeArea
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -1358,40 +1579,54 @@ private struct HomeDayWorkers: View {
 
     var body: some View {
         let home = app.portal.active
-        let tasks = areaTasks(home, .home)
+        let tasks = dayTasks(home, area, day: day)
         let roster = home.workers.map(\.id)
-        let people = home.workers
+        let people = householdStaff(home)
             .filter { person in
-                works(person, on: day) && tasks.contains {
-                    $0.worker.caseInsensitiveCompare(person.name) == .orderedSame
-                }
+                tasks.contains { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         ScrollView {
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 if people.isEmpty {
-                    Text("No home work on \(dateLabel).")
+                    Text("No \(area.rawValue.lowercased()) work on \(dateLabel).")
                         .font(.subheadline)
                         .foregroundStyle(palette.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 12)
+                        .padding(.horizontal, 18)
                 } else {
-                    ForEach(people) { person in
-                        Button {
-                            opened = person
-                        } label: {
-                            workerCard(person, tasks: tasks, home: home, roster: roster)
+                    VStack(spacing: 0) {
+                        ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
+                            let mine = tasks.filter { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                opened = person
+                            } label: {
+                                DashLine(
+                                    title: person.name,
+                                    subtitle: personNote(person, tasks: mine, home: home),
+                                    person: person,
+                                    roster: roster,
+                                    progress: areaProgress(mine, day: day, home: home),
+                                    showsChevron: true
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            if index < people.count - 1 {
+                                DashRule(inset: 64)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
             .padding(.bottom, 28)
         }
         .background(palette.canvas)
-        .navigationTitle("Home")
+        .navigationTitle(area.rawValue)
         .navigationSubtitle(dateLabel)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -1401,47 +1636,142 @@ private struct HomeDayWorkers: View {
             }
         }
         .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-        .toolbarBackground(palette.canvas, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ternToolbar()
         .task {
             if let remote = try? await HouseholdCloud.shared.pull() {
                 app.replacePortal(remote)
             }
         }
         .sheet(item: $opened) { person in
-            WorkerDayDrawer(day: day, person: person)
+            WorkerDayDrawer(day: day, person: person, area: area)
         }
     }
 
-    private func workerCard(_ person: PortalPerson, tasks: [PortalTask], home: PortalHome, roster: [String]) -> some View {
-        let mine = tasks.filter { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
-        let progress = areaProgress(mine, day: day, home: home)
-        return HStack(spacing: 10) {
-            AvatarMark(person: person, roster: roster, size: 40)
-            Text(person.name)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(palette.ink)
-                .lineLimit(1)
-            if let kind = person.kind {
-                categoryPill(kind)
+    private func personNote(_ person: PortalPerson, tasks: [PortalTask], home: PortalHome) -> String {
+        let kind = person.kind?.rawValue ?? ""
+        let left = tasks.filter { !taskFinished($0, day: day, home: home) }.count
+        let status = tasks.isEmpty ? "No tasks" : (left == 0 ? "Done" : "\(left) open")
+        return kind.isEmpty ? status : "\(kind) · \(status)"
+    }
+}
+
+private struct DashGroup<Content: View>: View {
+    var title: String
+    var count: Int
+    @ViewBuilder var content: () -> Content
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text("\(count)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.secondary)
+                    .contentTransition(.numericText())
             }
-            Spacer(minLength: 8)
-            AuroraRing(progress: progress, diameter: 44, line: 4, font: 11)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.tertiary)
+            .padding(.horizontal, 4)
+            .accessibilityElement(children: .combine)
+            VStack(spacing: 0) {
+                content()
+            }
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .padding(.horizontal, 22)
+    }
+}
+
+private struct DashRule: View {
+    var inset: CGFloat = 14
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Rectangle()
+            .fill(palette.line)
+            .frame(height: 1)
+            .padding(.leading, inset)
+    }
+}
+
+private struct DashLine: View {
+    var title: String
+    var subtitle: String = ""
+    var symbol: String = ""
+    var person: PortalPerson?
+    var roster: [String] = []
+    var progress: Double?
+    var trailing: String = ""
+    var trailingStrong = false
+    var showsChevron = false
+    var busy = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 10) {
+            mark
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let progress {
+                AuroraRing(progress: progress, diameter: 44, line: 4, font: 11)
+                    .accessibilityHidden(true)
+            }
+            if busy {
+                ProgressView()
+            } else if !trailing.isEmpty {
+                Text(trailing)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(trailingStrong ? palette.ink : palette.secondary)
+                    .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.tertiary)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(minHeight: 64)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(person.name), \(person.kind?.rawValue ?? "Worker"), \(Int((progress * 100).rounded())) percent")
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let person {
+            AvatarMark(person: person, roster: roster, size: 40)
+        } else if !symbol.isEmpty {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(palette.ink)
+                .frame(width: 40, height: 40)
+                .background(palette.fill, in: Circle())
+        }
     }
 }
 
 private struct WorkerDayDrawer: View {
     var day: String
     var person: PortalPerson
+    var area: HomeArea? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -1451,13 +1781,14 @@ private struct WorkerDayDrawer: View {
     private var home: PortalHome { app.portal.active }
 
     private var tasks: [PortalTask] {
-        areaTasks(home, .home).filter { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
+        let pool = area.map { dayTasks(home, $0, day: day) } ?? personTasks(person, home: home, day: day)
+        return pool.filter { $0.worker.caseInsensitiveCompare(person.name) == .orderedSame }
     }
 
     private var places: [String] {
         var seen: [String] = []
         for task in tasks {
-            let name = task.room.isEmpty ? "Home" : task.room
+            let name = taskPlace(task, home: home)
             if !seen.contains(name) { seen.append(name) }
         }
         return seen
@@ -1484,7 +1815,7 @@ private struct WorkerDayDrawer: View {
                             .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Home")
+                            Text(area?.rawValue ?? "Today")
                                 .font(.headline)
                                 .foregroundStyle(palette.ink)
                             ForEach(places, id: \.self) { place in
@@ -1492,7 +1823,7 @@ private struct WorkerDayDrawer: View {
                                     Text(place)
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(palette.ink)
-                                    ForEach(tasks.filter { ($0.room.isEmpty ? "Home" : $0.room) == place }) { task in
+                                    ForEach(tasks.filter { taskPlace($0, home: home) == place }) { task in
                                         taskRow(task)
                                     }
                                 }
@@ -1713,15 +2044,20 @@ private struct WorkTab: View {
                 .padding(.horizontal, 22)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
-                .background(ScrollFinder { scroller.attach($0) })
+                .background(ScrollFinder { view in
+                    scroller.attach(view)
+                    scroller.pinToTop()
+                })
             }
-            .background(palette.canvas)
+            .pageSky()
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .defaultScrollAnchor(.top)
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, _ in
+                scroller.pinToTop()
                 scroller.settleIfResting()
             }
             .toolbar {
@@ -1794,14 +2130,20 @@ private struct WorkTab: View {
             .sheet(item: $openedWorker) { person in
                 WorkerDrawer(person: person)
             }
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if selecting, !chosen.isEmpty {
                     TaskAimBar(aim: aim, choose: { next in
                         aim = aim == next ? nil : next
                     }, delete: { confirmingDelete = true })
+                    .padding(.bottom, OwnerDock.lift)
                 }
             }
-            .onAppear { publishSelection() }
+            .onAppear {
+                scroller.userMoved = false
+                flightMoved = 0
+                flightRestY = 0
+                publishSelection()
+            }
             .onChange(of: selecting) { _, _ in publishSelection() }
             .onChange(of: chosen) { _, _ in publishSelection() }
             .alert("Delete \(chosen.count) \(chosen.count == 1 ? "task" : "tasks")?", isPresented: $confirmingDelete) {
@@ -1821,7 +2163,7 @@ private struct WorkTab: View {
                 }
             }
         }
-        .background(palette.canvas.ignoresSafeArea())
+        .pageSky()
         .onDisappear { scroller.end() }
         if flightReady, flightProgress > 0.01 {
             staffRow(size: 56, named: true, plus: true, labels: max(0, 1 - flightProgress * 1.8), interactive: true, edges: $contentEdges, token: 1, onPick: aim == nil ? nil : { apply($0) })
@@ -1845,7 +2187,7 @@ private struct WorkTab: View {
 
     private func trackFlight(_ frame: CGRect) {
         guard frame.width > 1, frame.minY > 0 else { return }
-        let atTop = scroller.atTop
+        let atTop = !scroller.userMoved || scroller.atTop
         if flightRestY <= 0 || atTop || frame.minY >= flightRestY - 0.5 {
             if abs(frame.minY - flightRestY) > 0.3 { flightRestY = frame.minY }
             if flightMoved != 0 { flightMoved = 0 }
@@ -3066,7 +3408,6 @@ private struct TaskForm: View {
                 pills
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
-                    .background(palette.canvas)
             }
         }
         .sheet(item: $pick) { pick in
@@ -3732,6 +4073,7 @@ private struct MemberSheet: View {
 
 private struct RelationWheel: View {
     @Binding var relation: String
+    var options: [HouseholdRelation] = HouseholdRelation.allCases
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var choice: HouseholdRelation = .father
@@ -3739,7 +4081,7 @@ private struct RelationWheel: View {
     var body: some View {
         NavigationStack {
             Picker("Who", selection: $choice) {
-                ForEach(HouseholdRelation.allCases) { item in
+                ForEach(options) { item in
                     Text(item.rawValue).tag(item)
                 }
             }
@@ -3762,8 +4104,115 @@ private struct RelationWheel: View {
         .presentationBackground(palette.canvas)
         .presentationDragIndicator(.visible)
         .onAppear {
-            choice = HouseholdRelation(rawValue: relation) ?? .father
+            choice = HouseholdRelation(rawValue: relation) ?? options.first ?? .father
         }
+    }
+}
+
+private struct FamilyAnchorSheet: View {
+    var personID: String
+    @Binding var anchorID: String
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    private var people: [FamilyPerson] {
+        app.family.filter { $0.id != personID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(people) { person in
+                    Button {
+                        anchorID = person.id
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(person.name)
+                                .foregroundStyle(palette.ink)
+                            Spacer()
+                            if person.id == anchorID {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(palette.ink)
+                            }
+                        }
+                    }
+                    .listRowBackground(palette.canvas)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(palette.canvas)
+            .navigationTitle("Related to")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+        }
+        .presentationDetents([.medium])
+        .presentationBackground(palette.canvas)
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct FamilyAccessSheet: View {
+    var personID: String
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    private var person: FamilyPerson? { app.family.first { $0.id == personID } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                row("None", on: person?.accessAll == false && person?.accessHomeIDs.isEmpty == true) {
+                    app.setFamilyAccess(personID, all: false, homes: [])
+                }
+                row("All", on: person?.accessAll == true) {
+                    app.setFamilyAccess(personID, all: true, homes: [])
+                }
+                ForEach(app.portal.homes) { home in
+                    row(home.name, on: person?.accessAll == false && person?.accessHomeIDs.contains(home.id) == true) {
+                        var homes = person?.accessHomeIDs ?? []
+                        if homes.contains(home.id) {
+                            homes.removeAll { $0 == home.id }
+                        } else {
+                            homes.append(home.id)
+                        }
+                        app.setFamilyAccess(personID, all: false, homes: homes)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(palette.canvas)
+            .navigationTitle("Properties")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(palette.canvas)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func row(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                if on {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(palette.ink)
+                }
+            }
+        }
+        .listRowBackground(palette.canvas)
     }
 }
 
@@ -4173,6 +4622,596 @@ private struct PlacePickSheet: View {
     }
 }
 
+private struct LifeTab: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @State private var opened: FamilyPerson?
+    @State private var adding = false
+
+    private var people: [FamilyPerson] {
+        app.family.sorted { left, right in
+            if left.primary != right.primary { return left.primary }
+            return left.name.localizedStandardCompare(right.name) == .orderedAscending
+        }
+    }
+
+    private var viewerID: String {
+        app.family.first(where: \.primary)?.id ?? app.family.first?.id ?? ""
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(people) { person in
+                        personCard(person)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .pageSky()
+            .navigationTitle("Lifes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        adding = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add family")
+                }
+            }
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+            .sheet(item: $opened) { person in
+                FamilyProfile(person: person)
+            }
+            .sheet(isPresented: $adding) {
+                NavigationStack {
+                    FamilyEditor(person: FamilyPerson(id: UUID().uuidString, name: "", relation: "", born: nil, primary: false, note: "", care: [], portrait: ""), creating: true, drawer: true)
+                }
+                .presentationDetents([.large])
+                .presentationBackground(palette.canvas)
+                .presentationDragIndicator(.visible)
+            }
+        }
+    }
+
+    private func personCard(_ person: FamilyPerson) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                opened = person
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    FamilyAvatar(person: person, roster: people.map(\.id), size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(person.name)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                        if !person.ageLabel.isEmpty {
+                            Text(person.ageLabel)
+                                .font(.caption)
+                                .foregroundStyle(palette.tertiary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(person.primary ? "Primary" : Kinship.title(of: person.id, seenBy: viewerID, family: app.family))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(palette.fill, in: Capsule())
+                }
+                .padding(16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !person.care.isEmpty {
+                Rectangle()
+                    .fill(palette.line)
+                    .frame(height: 1)
+                VStack(spacing: 8) {
+                    ForEach(person.care) { item in
+                        careRow(item, person: person)
+                    }
+                }
+                .padding(12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func careRow(_ item: FamilyCare, person: FamilyPerson) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            app.markFamilyCare(person.id, item.id)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                    .font(.body)
+                    .foregroundStyle(item.done ? palette.ink : palette.tertiary)
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(item.when)
+                    .font(.caption)
+                    .foregroundStyle(palette.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct FamilyProfile: View {
+    let person: FamilyPerson
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+    @State private var properties = false
+
+    private var current: FamilyPerson {
+        app.family.first { $0.id == person.id } ?? person
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    profileCard
+                    if others.contains(where: { !$0.name.isEmpty }) {
+                        VStack(spacing: 0) {
+                            ForEach(others) { other in
+                                HStack(spacing: 12) {
+                                    Text(other.name)
+                                        .foregroundStyle(palette.ink)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(Kinship.title(of: other.id, seenBy: current.id, family: app.family))
+                                        .foregroundStyle(palette.secondary)
+                                        .multilineTextAlignment(.trailing)
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 48)
+                                if other.id != others.last?.id {
+                                    Rectangle()
+                                        .fill(palette.line)
+                                        .frame(height: 1)
+                                        .padding(.horizontal, 16)
+                                }
+                            }
+                        }
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 22)
+                    }
+                    if !current.care.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(current.care) { item in
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    app.markFamilyCare(current.id, item.id)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                                            .font(.body)
+                                            .foregroundStyle(item.done ? palette.ink : palette.tertiary)
+                                        Text(item.title)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(palette.ink)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(item.when)
+                                            .font(.caption)
+                                            .foregroundStyle(palette.secondary)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(palette.canvas, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(16)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 22)
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+            }
+            .background(palette.canvas)
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $editing) {
+                FamilyEditor(person: current)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+        }
+        .presentationDetents([.large])
+        .presentationBackground(palette.canvas)
+        .presentationDragIndicator(.visible)
+        .onChange(of: app.family.contains { $0.id == person.id }) { _, here in
+            if !here { dismiss() }
+        }
+        .sheet(isPresented: $properties) {
+            FamilyAccessSheet(personID: current.id)
+        }
+    }
+
+    private var others: [FamilyPerson] {
+        app.family.filter { $0.id != current.id }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var accessLabel: String {
+        if current.accessAll { return "All" }
+        let names = app.portal.homes.filter { current.accessHomeIDs.contains($0.id) }.map(\.name)
+        if names.isEmpty { return "None" }
+        if names.count == 1 { return names[0] }
+        return "\(names.count) properties"
+    }
+
+    private var profileCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 14) {
+                FamilyAvatar(person: current, roster: app.family.map(\.id), size: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(current.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(palette.ink)
+                    Text(current.primary ? "Primary" : Kinship.title(of: current.id, seenBy: app.family.first(where: \.primary)?.id ?? "", family: app.family))
+                        .font(.subheadline)
+                        .foregroundStyle(palette.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.tertiary)
+            }
+            .padding(16)
+            .contentShape(Rectangle())
+            .onTapGesture { editing = true }
+            if !current.ageLabel.isEmpty {
+                profileLine("Age", current.ageLabel)
+            }
+            if let born = current.born {
+                profileLine("Born", born.formatted(.dateTime.day().month(.abbreviated).year()))
+            }
+            profileLine("Role", current.primary ? "Primary" : "Family")
+            if !current.primary {
+                Button {
+                    properties = true
+                } label: {
+                    profileLine("Properties", accessLabel)
+                }
+                .buttonStyle(.plain)
+            }
+            if !current.note.isEmpty {
+                profileLine("Note", current.note)
+            }
+        }
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 22)
+    }
+
+    private func profileLine(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(palette.line)
+                .frame(height: 1)
+                .padding(.horizontal, 16)
+            HStack(spacing: 12) {
+                Text(title)
+                    .foregroundStyle(palette.secondary)
+                Spacer(minLength: 12)
+                Text(value)
+                    .foregroundStyle(palette.ink)
+                    .multilineTextAlignment(.trailing)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
+        }
+    }
+}
+
+private struct FamilyAvatar: View {
+    var person: FamilyPerson
+    var roster: [String]
+    var size: CGFloat
+    var placeholder = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Group {
+            if let image = FamilyPhotos.image(person.portrait) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if placeholder || person.name.isEmpty {
+                profileAvatar(nil, empty: "plus", palette: palette, size: size)
+            } else {
+                Text(initials)
+                    .font(size > 80 ? .largeTitle.weight(.medium) : .caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(AvatarTint.color(for: person.id, among: roster), in: Circle())
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+
+    private var initials: String {
+        let letters = person.name.split(separator: " ").prefix(2).compactMap(\.first)
+        let text = String(letters)
+        return text.isEmpty ? "?" : text
+    }
+}
+
+private enum FamilyPhotos {
+    static func save(_ image: UIImage, id: String) -> String? {
+        guard let data = image.jpegData(compressionQuality: 0.86) else { return nil }
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("family-photos", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("\(id).jpg")
+            try data.write(to: url, options: .atomic)
+            return url.path
+        } catch {
+            return nil
+        }
+    }
+
+    static func image(_ path: String) -> UIImage? {
+        guard !path.isEmpty else { return nil }
+        return UIImage(contentsOfFile: path)
+    }
+}
+
+private struct FamilyEditor: View {
+    let person: FamilyPerson
+    var creating = false
+    var drawer = false
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var relation = ""
+    @State private var anchorID = ""
+    @State private var born: Date?
+    @State private var photo: UIImage?
+    @State private var photoChanged = false
+    @State private var pickingPhoto = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var choosingRelation = false
+    @State private var choosingAnchor = false
+    @State private var choosingBorn = false
+    @State private var seeded = false
+    @FocusState private var typingName: Bool
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 10) {
+                    Button {
+                        pickingPhoto = true
+                    } label: {
+                        portrait
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Photo")
+                    Text(person.portrait.isEmpty && photo == nil ? "Add photo" : "Change photo")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            Section {
+                editorRow("Name") {
+                    TextField("Name", text: $name)
+                        .multilineTextAlignment(.trailing)
+                        .focused($typingName)
+                }
+                Button {
+                    choosingAnchor = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("Related to")
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 12)
+                        Text(anchorName)
+                            .foregroundStyle(anchorID.isEmpty ? palette.tertiary : palette.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(palette.canvas)
+                .listRowSeparatorTint(palette.line)
+                Button {
+                    choosingRelation = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("As")
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 12)
+                        Text(relation.isEmpty ? "Choose" : relation)
+                            .foregroundStyle(relation.isEmpty ? palette.tertiary : palette.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(palette.canvas)
+                .listRowSeparatorTint(palette.line)
+                Button {
+                    choosingBorn = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("Born")
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 12)
+                        Text(bornText)
+                            .foregroundStyle(born == nil ? palette.tertiary : palette.secondary)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(palette.canvas)
+                .listRowSeparatorTint(palette.line)
+            }
+        }
+        .listStyle(.plain)
+        .listRowSpacing(0)
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .background(palette.canvas)
+        .navigationTitle(creating ? "Add" : "Edit")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if drawer {
+                    Button(role: .close) { dismiss() }
+                } else {
+                    Button("Back", systemImage: "chevron.backward") { dismiss() }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    save()
+                } label: {
+                    Image(systemName: "checkmark")
+                }
+                .accessibilityLabel("Save")
+            }
+        }
+        .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+        .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    photo = image
+                    photoChanged = true
+                }
+                photoItem = nil
+            }
+        }
+        .onAppear {
+            guard !seeded else { return }
+            seeded = true
+            name = person.name
+            born = person.born
+            let placed = placedLink
+            anchorID = placed.anchor
+            relation = placed.role
+            if anchorID.isEmpty {
+                anchorID = app.family.first(where: \.primary)?.id ?? ""
+            }
+        }
+        .sheet(isPresented: $choosingAnchor) {
+            FamilyAnchorSheet(personID: person.id, anchorID: $anchorID)
+        }
+        .sheet(isPresented: $choosingRelation) {
+            RelationWheel(relation: $relation, options: [.husband, .wife, .son, .daughter, .father, .mother])
+        }
+        .sheet(isPresented: $choosingBorn) {
+            BirthWheel(born: $born)
+        }
+    }
+
+    private var portrait: some View {
+        Group {
+            if let photo {
+                profileAvatar(photo, empty: "plus", palette: palette, size: 84)
+            } else {
+                FamilyAvatar(person: person, roster: app.family.map(\.id), size: 84, placeholder: person.portrait.isEmpty && person.name.isEmpty)
+            }
+        }
+    }
+
+    private var bornText: String {
+        guard let born else { return "Choose" }
+        return born.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard !relation.isEmpty else {
+            choosingRelation = true
+            return
+        }
+        guard born != nil else {
+            choosingBorn = true
+            return
+        }
+        var next = person
+        next.name = trimmed
+        next.relation = relation
+        next.born = born
+        if photoChanged, let photo, let path = FamilyPhotos.save(photo, id: next.id) {
+            next.portrait = path
+        }
+        app.saveFamily(next)
+        if !anchorID.isEmpty, anchorID != next.id, !relation.isEmpty {
+            app.linkFamily(next.id, as: relation, to: anchorID)
+        }
+        dismiss()
+    }
+
+    private var anchorName: String {
+        if anchorID.isEmpty { return "Choose" }
+        return app.family.first { $0.id == anchorID }?.name ?? "Choose"
+    }
+
+    private var placedLink: (anchor: String, role: String) {
+        if !person.spouseID.isEmpty {
+            return (person.spouseID, person.female ? "Wife" : "Husband")
+        }
+        if let parent = person.parentIDs.first {
+            return (parent, person.female ? "Daughter" : "Son")
+        }
+        if let child = app.family.first(where: { $0.parentIDs.contains(person.id) }) {
+            return (child.id, person.female ? "Mother" : "Father")
+        }
+        return ("", "")
+    }
+
+    private func editorRow<Field: View>(_ title: String, @ViewBuilder field: () -> Field) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .foregroundStyle(palette.ink)
+            field()
+                .foregroundStyle(palette.ink)
+        }
+        .listRowBackground(palette.canvas)
+        .listRowSeparatorTint(palette.line)
+    }
+}
+
 private struct GroceriesTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -4232,7 +5271,7 @@ private struct GroceriesTab: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .background(palette.canvas)
+            .pageSky()
             .navigationTitle("Groceries")
             .navigationBarTitleDisplayMode(.inline)
             .homeSwitcher()
@@ -4247,8 +5286,7 @@ private struct GroceriesTab: View {
                 }
             }
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .toolbarBackground(palette.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ternToolbar()
             .sheet(item: $editor) { draft in
                 GroceryEditor(draft: draft)
             }
@@ -4787,9 +5825,9 @@ private struct PeopleTab: View {
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                 }
-                .background(palette.canvas)
+                .pageSky()
             }
-            .background(palette.canvas)
+            .pageSky()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(removing: .title)
             .homeSwitcher()
@@ -4826,11 +5864,12 @@ private struct PeopleTab: View {
             .navigationDestination(item: $opened) { person in
                 PersonProfile(person: person)
             }
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if selecting, !chosen.isEmpty {
                     TaskAimBar(aim: aim, choose: { next in
                         aim = aim == next ? nil : next
                     }, delete: { confirmingDelete = true })
+                    .padding(.bottom, OwnerDock.lift)
                 }
             }
             .onAppear { publishSelection() }
@@ -5394,6 +6433,7 @@ final class DragScroller: NSObject {
     weak var scrollView: UIScrollView?
     private var link: CADisplayLink?
     private var direction: CGFloat = 0
+    var userMoved = false
 
     func attach(_ view: UIView) {
         var current: UIView? = view
@@ -5404,6 +6444,19 @@ final class DragScroller: NSObject {
             }
             current = next.superview
         }
+    }
+
+    /// Puts the page at the top until someone scrolls it.
+    func pinToTop() {
+        guard let scroll = scrollView else { return }
+        if scroll.isTracking || scroll.isDragging {
+            userMoved = true
+            return
+        }
+        guard !userMoved, !scroll.isDecelerating else { return }
+        let rest = -scroll.adjustedContentInset.top
+        guard scroll.contentOffset.y > rest + 0.5 else { return }
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: rest), animated: false)
     }
 
     func hover(globalY: CGFloat) {
@@ -5462,15 +6515,30 @@ final class DragScroller: NSObject {
 private struct ScrollFinder: UIViewRepresentable {
     var onFind: (UIView) -> Void
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
+        view.onLayout = { onFind(view) }
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        DispatchQueue.main.async { onFind(uiView) }
+    func updateUIView(_ uiView: Probe, context: Context) {
+        uiView.onLayout = { onFind(uiView) }
+    }
+
+    final class Probe: UIView {
+        var onLayout: (() -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onLayout?()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onLayout?()
+        }
     }
 }
 
@@ -5672,6 +6740,7 @@ private struct CommunityPostSheet: View {
         _starts = State(initialValue: open)
         _ends = State(initialValue: close)
         _clock = State(initialValue: open)
+        _dates = State(initialValue: Set([DayStamp.key(.now)]))
     }
 
     private var span: String { "\(ClockText.label(starts))–\(ClockText.label(ends))" }
@@ -6405,7 +7474,9 @@ private struct WorkerDrawer: View {
                     homes: app.portal.homes,
                     homeID: home.id,
                     hours: current.hours,
-                    tasks: postTasks
+                    tasks: postTasks,
+                    offered: current.dayPay,
+                    dates: Set([DayStamp.key(.now)])
                 ) { hours, salary, dates, homeID in
                     let home = app.portal.homes.first { $0.id == homeID }
                     app.sendRequest(
@@ -6684,7 +7755,7 @@ private struct TaskPostSheet: View {
         _starts = State(initialValue: clocks.starts)
         _ends = State(initialValue: clocks.ends)
         _clock = State(initialValue: clocks.starts)
-        _dates = State(initialValue: dates)
+        _dates = State(initialValue: dates.isEmpty ? Set([DayStamp.key(.now)]) : dates)
         _salary = State(initialValue: offered.filter(\.isNumber))
     }
 
@@ -7166,37 +8237,32 @@ private struct TaskAimBar: View {
             HStack(spacing: 8) {
                 aimButton("Move", .move)
                 aimButton("Copy", .copy)
-                Button(action: delete) {
-                    Text("Delete")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(palette.fill, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                aimCapsule("Delete", on: false, action: delete)
             }
         }
         .padding(.horizontal, 22)
-        .padding(.vertical, 12)
-        .background(palette.canvas)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 
     private func aimButton(_ title: String, _ hand: TaskHand) -> some View {
-        let on = aim == hand
-        return Button {
-            choose(hand)
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(on ? palette.onInverse : palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(on ? palette.inverse : palette.fill, in: Capsule())
+        aimCapsule(title, on: aim == hand) { choose(hand) }
+    }
+
+    private func aimCapsule(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        let label = Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(on ? palette.onInverse : palette.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+        return Button(action: action) {
+            if on {
+                label.background(palette.inverse, in: Capsule())
+            } else {
+                label.glassEffect(.regular, in: .capsule)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -8052,56 +9118,102 @@ private struct TaskDrawer: View {
     }
 }
 
+private enum CommunityLane: Hashable {
+    case postings, approvals, applied, accepted
+}
+
+private struct CommunityLaneItem: Identifiable {
+    var id: CommunityLane
+    var title: String
+    var count: Int
+}
+
+private struct CommunityLanes: View {
+    @Binding var lane: CommunityLane
+    var items: [CommunityLaneItem]
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items) { item in
+                chip(item.id, item.title, item.count)
+            }
+        }
+        .padding(2)
+        .frame(height: 32)
+        .background(palette.fill, in: Capsule())
+    }
+
+    private func chip(_ item: CommunityLane, _ title: String, _ count: Int) -> some View {
+        let on = lane == item
+        return Button {
+            lane = item
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .lineLimit(1)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(on ? palette.onInverse : palette.ink)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(on ? palette.inverse : palette.surface, in: Capsule())
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(on ? palette.ink : palette.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(on ? palette.surface : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct CommunityTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var posting = false
     @State private var opened: CommunityPost?
+    @State private var lane: CommunityLane = .postings
+    @State private var noted = false
 
     var body: some View {
         let home = app.portal.active
+        let waiting = app.pendingCovers(in: home.community)
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let error = app.postError {
-                        Text(error)
-                            .font(.subheadline)
-                            .foregroundStyle(palette.secondary)
-                    }
-                    if app.postingJob {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 28)
-                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    if app.posts.isEmpty && !app.postingJob {
-                        Text(home.community.isEmpty
-                             ? "No requests yet."
-                             : "No requests in \(home.community) yet.")
-                            .font(.body)
-                            .foregroundStyle(palette.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(16)
-                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    } else {
-                        ForEach(app.posts) { post in
-                            RequestCard(post: post, mine: post.authorId == app.me) {
-                                opened = post
-                            }
+            VStack(spacing: 0) {
+                CommunityLanes(lane: $lane, items: [
+                    CommunityLaneItem(id: .postings, title: "Postings", count: 0),
+                    CommunityLaneItem(id: .approvals, title: "Approvals", count: waiting)
+                ])
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if lane == .postings {
+                            ownerPostings(home)
+                        } else {
+                            ownerApprovals(home)
                         }
                     }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .refreshable { await app.loadPosts() }
             }
-            .refreshable { await app.loadPosts() }
+            .onAppear {
+                guard !noted, waiting > 0 else { return }
+                lane = .approvals
+                noted = true
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.canvas)
+            .pageSky()
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .toolbarBackground(palette.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ternToolbar()
             .homeSwitcher()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -8130,6 +9242,116 @@ private struct CommunityTab: View {
                 }
             }
             .task(id: home.communityKey) { await app.loadPosts() }
+        }
+    }
+
+    @ViewBuilder
+    private func ownerPostings(_ home: PortalHome) -> some View {
+        if let error = app.postError {
+            Text(error)
+                .font(.subheadline)
+                .foregroundStyle(palette.secondary)
+        }
+        if app.postingJob {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        if app.posts.isEmpty && !app.postingJob {
+            Text(home.community.isEmpty
+                 ? "No requests yet."
+                 : "No requests in \(home.community) yet.")
+                .font(.body)
+                .foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            ForEach(app.posts) { post in
+                RequestCard(post: post, mine: post.authorId == app.me) {
+                    opened = post
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ownerApprovals(_ home: PortalHome) -> some View {
+        let name = home.community.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = app.coverBids
+            .filter { $0.community.caseInsensitiveCompare(name) == .orderedSame }
+            .sorted { $0.createdAt > $1.createdAt }
+        if rows.isEmpty {
+            Text(name.isEmpty ? "No one has applied yet." : "No applications in \(name) yet.")
+                .font(.body)
+                .foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            ForEach(rows) { bid in
+                ownerBid(bid)
+            }
+        }
+    }
+
+    private func ownerBid(_ bid: CoverBid) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bid.worker)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                    Text([bid.kind, bid.authorName].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(ownerStatus(bid.status))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.secondary)
+            }
+            if bid.status == .pending {
+                HStack(spacing: 8) {
+                    Button {
+                        app.decideCover(bid.id, status: .declined)
+                    } label: {
+                        Text("Decline")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 32)
+                            .background(palette.fill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        app.decideCover(bid.id, status: .approved)
+                    } label: {
+                        Text("Approve")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.onInverse)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 32)
+                            .background(palette.inverse, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func ownerStatus(_ status: CoverStatus) -> String {
+        switch status {
+        case .pending: "Waiting"
+        case .approved: "Approved"
+        case .declined: "Declined"
         }
     }
 }
@@ -8250,7 +9472,9 @@ private struct RequestBody {
         guard let raw else { return nil }
         let digits = raw.filter(\.isNumber)
         guard let value = Int(digits) else { return raw.isEmpty ? nil : raw }
-        return "₹\(value.formatted(.number.grouping(.automatic)))"
+        let grouped = value.formatted(.number.grouping(.automatic))
+        if raw.localizedCaseInsensitiveContains("AED") { return "AED \(grouped)" }
+        return "₹\(grouped)"
     }
 
     static func hoursLine(_ raw: String?) -> String? {
@@ -8283,20 +9507,41 @@ private struct RequestGroup: Identifiable {
     var tasks: [String]
 }
 
-private struct RequestCard: View {
+struct RequestCard: View {
     var post: CommunityPost
     var mine: Bool
+    var speak: (String) -> String = { $0 }
+    var foot: String? = nil
+    var footEnabled: Bool = true
+    var footAction: (() -> Void)? = nil
     var open: () -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Button(action: open) {
-            RequestFace(post: post, mine: mine, parsed: RequestBody.parse(post.details))
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: open) {
+                RequestFace(post: post, mine: mine, parsed: RequestBody.parse(post.details), speak: speak)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            if let foot {
+                Button {
+                    footAction?()
+                } label: {
+                    Text(foot)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(footEnabled ? palette.onInverse : palette.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(footEnabled ? palette.inverse : palette.fill, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!footEnabled || footAction == nil)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -8304,6 +9549,7 @@ private struct RequestFace: View {
     var post: CommunityPost
     var mine: Bool
     var parsed: RequestBody
+    var speak: (String) -> String = { $0 }
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
 
@@ -8312,10 +9558,10 @@ private struct RequestFace: View {
 
     var body: some View {
         let kind = WorkerKind(rawValue: post.kind)
-        let who = mine ? "You" : (post.authorName.isEmpty ? "A home" : post.authorName)
-        let posted = "\(CoverDates.ago(post.createdAt)) · \(post.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
-        let needed = RequestBody.schedule(parsed.dates, hours: parsed.hours)
-        let place = RequestFace.placeLine(door: door, floor: floor)
+        let who = mine ? speak("You") : (post.authorName.isEmpty ? speak("A home") : post.authorName)
+        let posted = "\(speak(CoverDates.ago(post.createdAt))) · \(post.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
+        let needed = speak(RequestBody.schedule(parsed.dates, hours: parsed.hours))
+        let place = placeBits(door: door, floor: floor)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
                 faceAvatar(who)
@@ -8327,7 +9573,7 @@ private struct RequestFace: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let kind {
-                            categoryPill(kind)
+                            categoryPill(kind, title: speak(kind.rawValue))
                         }
                     }
                     Text(posted)
@@ -8344,7 +9590,7 @@ private struct RequestFace: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if parsed.groups.isEmpty, let note = parsed.note, !note.isEmpty {
-                    Text(note)
+                    Text(speak(note))
                         .font(.subheadline)
                         .foregroundStyle(palette.secondary)
                         .lineLimit(2)
@@ -8366,6 +9612,14 @@ private struct RequestFace: View {
                     .lineLimit(1)
             }
         }
+    }
+
+    private func placeBits(door: String, floor: Int) -> String {
+        let number = door.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = []
+        if !number.isEmpty { parts.append("\(speak("Door")) \(number)") }
+        if (1...40).contains(floor) { parts.append("\(speak("Floor")) \(floor)") }
+        return parts.joined(separator: " · ")
     }
 
     static func placeLine(door: String, floor: Int) -> String {
@@ -8390,9 +9644,10 @@ private struct RequestFace: View {
     }
 }
 
-private struct RequestDrawer: View {
+struct RequestDrawer: View {
     var post: CommunityPost
     var mine: Bool
+    var speak: (String) -> String = { $0 }
     var close: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
@@ -8411,14 +9666,14 @@ private struct RequestDrawer: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    RequestFace(post: live, mine: mine, parsed: parsed, door: door, floor: floor)
+                    RequestFace(post: live, mine: mine, parsed: parsed, speak: speak, door: door, floor: floor)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     if !door.isEmpty || floor > 0 {
                         VStack(spacing: 0) {
                             if !door.isEmpty {
-                                placeRow("Door", door)
+                                placeRow(speak("Door"), door)
                             }
                             if !door.isEmpty, floor > 0 {
                                 Rectangle()
@@ -8427,13 +9682,13 @@ private struct RequestDrawer: View {
                                     .padding(.horizontal, 16)
                             }
                             if floor > 0 {
-                                placeRow("Floor", "\(floor)")
+                                placeRow(speak("Floor"), "\(floor)")
                             }
                         }
                         .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     if !parsed.dates.isEmpty {
-                        section("Dates") {
+                        section(speak("Dates")) {
                             VStack(spacing: 0) {
                                 ForEach(Array(parsed.dates.enumerated()), id: \.element) { index, day in
                                     if index > 0 {
@@ -8462,17 +9717,17 @@ private struct RequestDrawer: View {
                         }
                     }
                     if !parsed.groups.isEmpty {
-                        section("Tasks") {
+                        section(speak("Tasks")) {
                             VStack(alignment: .leading, spacing: 14) {
                                 ForEach(parsed.groups) { group in
                                     VStack(alignment: .leading, spacing: 8) {
                                         if !group.place.isEmpty {
-                                            Text(group.place)
+                                            Text(speak(group.place))
                                                 .font(.subheadline.weight(.semibold))
                                                 .foregroundStyle(palette.ink)
                                         }
                                         ForEach(Array(group.tasks.enumerated()), id: \.offset) { _, task in
-                                            Text(task)
+                                            Text(speak(task))
                                                 .font(.callout)
                                                 .foregroundStyle(palette.ink)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -8488,7 +9743,7 @@ private struct RequestDrawer: View {
                             .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }
                     } else if let note = parsed.note, !note.isEmpty {
-                        Text(note)
+                        Text(speak(note))
                             .font(.body)
                             .foregroundStyle(palette.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -8501,7 +9756,7 @@ private struct RequestDrawer: View {
                 .padding(.bottom, 28)
             }
             .background(palette.canvas)
-            .navigationTitle("Request")
+            .navigationTitle(speak("Request"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -8515,7 +9770,7 @@ private struct RequestDrawer: View {
                         Button {
                             editing = true
                         } label: {
-                            Text("Edit")
+                            Text(speak("Edit"))
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(palette.onInverse)
                                 .frame(maxWidth: .infinity)
@@ -8526,7 +9781,7 @@ private struct RequestDrawer: View {
                         Button {
                             confirming = true
                         } label: {
-                            Text("Delete")
+                            Text(speak("Delete"))
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(palette.ink)
                                 .frame(maxWidth: .infinity)
@@ -8543,9 +9798,9 @@ private struct RequestDrawer: View {
             .sheet(isPresented: $editing) {
                 editor(RequestBody.parse(live.details))
             }
-            .alert("Delete this request?", isPresented: $confirming) {
-                Button("Delete", role: .destructive, action: close)
-                Button("Cancel", role: .cancel) {}
+            .alert(speak("Delete this request?"), isPresented: $confirming) {
+                Button(speak("Delete"), role: .destructive, action: close)
+                Button(speak("Cancel"), role: .cancel) {}
             }
         }
         .presentationDetents([.large])
@@ -8757,8 +10012,7 @@ private struct OwnerHeader: ViewModifier {
                 .sharedBackgroundVisibility(.hidden)
             }
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .toolbarBackground(palette.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ternToolbar()
             .sheet(isPresented: $profile) {
                 ProfileSheet()
             }
@@ -8970,12 +10224,12 @@ private struct PillExpand<Content: View>: View {
     }
 }
 
-private struct ProfileSheet: View {
+struct ProfileSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var editing = false
-    @State private var choosingAppearance = false
+    @State private var assigningManager = false
 
     var body: some View {
         NavigationStack {
@@ -9059,9 +10313,9 @@ private struct ProfileSheet: View {
                     Button(role: .close) { dismiss() }
                 }
             }
-            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .sheet(isPresented: $choosingAppearance) {
-                AppearanceWheel()
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .sheet(isPresented: $assigningManager) {
+                PropertyAssignSheet()
             }
         }
         .presentationDetents([.large])
@@ -9072,8 +10326,8 @@ private struct ProfileSheet: View {
     /// Rows under the person. A divider is drawn before each one, never after the last.
     private var options: [ProfileOption] {
         [
-            ProfileOption(id: "appearance", title: "Appearance", value: app.theme.title) {
-                choosingAppearance = true
+            ProfileOption(id: "property", title: "Property manager", value: "Assign") {
+                assigningManager = true
             }
         ]
     }
@@ -9084,37 +10338,6 @@ private struct ProfileOption: Identifiable {
     var title: String
     var value: String
     var action: () -> Void
-}
-
-private struct AppearanceWheel: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var theme: ThemeChoice = .system
-
-    var body: some View {
-        NavigationStack {
-            Picker("Appearance", selection: $theme) {
-                ForEach(ThemeChoice.allCases) { choice in
-                    Text(choice.title).tag(choice)
-                }
-            }
-            .pickerStyle(.wheel)
-            .labelsHidden()
-            .navigationTitle("Appearance")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        app.chooseTheme(theme)
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .presentationDetents([.height(320)])
-        .presentationDragIndicator(.visible)
-        .onAppear { theme = app.theme }
-    }
 }
 
 private struct ProfileEditor: View {
@@ -9278,8 +10501,8 @@ private struct ProfileGenderSheet: View {
     }
 }
 
-private func categoryPill(_ kind: WorkerKind) -> some View {
-    Text(kind.rawValue)
+private func categoryPill(_ kind: WorkerKind, title: String? = nil) -> some View {
+    Text(title ?? kind.rawValue)
         .font(.caption.weight(.semibold))
         .foregroundStyle(kind.pill)
         .padding(.horizontal, 10)
@@ -9319,8 +10542,7 @@ private struct HeaderPicker<Selection: Hashable & CaseIterable & RawRepresentabl
                 }
             }
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .toolbarBackground(palette.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ternToolbar()
     }
 }
 
@@ -9425,28 +10647,334 @@ private extension View {
     }
 }
 
+private enum WorkerSection: Hashable {
+    case dashboard, community
+}
+
+private struct WorkerDock: View {
+    @Binding var section: WorkerSection
+    var language: String
+    @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var barWidth: CGFloat = 0
+    @State private var lens: CGFloat = 0
+    @State private var dragging = false
+    @State private var crossed = 0
+    @State private var tick = DockTick()
+
+    static let barHeight: CGFloat = 56
+    static let screenGap: CGFloat = 21
+
+    private var items: [WorkerDockItem] {
+        [
+            WorkerDockItem(section: .dashboard, label: WorkerCopy.say(.dashboard, language), symbol: "square.grid.2x2"),
+            WorkerDockItem(section: .community, label: WorkerCopy.say(.community, language), symbol: "person.3")
+        ]
+    }
+
+    private var lensSpring: Animation { .spring(response: 0.26, dampingFraction: 0.9) }
+    private var restingSlot: CGFloat {
+        CGFloat(items.firstIndex { $0.section == section } ?? 0)
+    }
+    private var litSlot: Int { Int(lens.rounded()) }
+
+    var body: some View {
+        ZStack {
+            DockGlass()
+            iconRow
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.barHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(palette == .dark ? 0.35 : 0.08), radius: 12, y: 4)
+    }
+
+    private var iconRow: some View {
+        let slots = CGFloat(items.count)
+        let slotWidth = barWidth > 0 ? barWidth / slots : 0
+        let lensFill = palette == .dark ? Color(white: 0.38) : Color.white
+        return ZStack {
+            if slotWidth > 0 {
+                Capsule()
+                    .fill(lensFill)
+                    .frame(width: max(0, slotWidth - 6), height: Self.barHeight - 8)
+                    .shadow(color: .black.opacity(palette == .dark ? 0.5 : 0.18), radius: 8, y: 2)
+                    .offset(x: (lens + 0.5) * slotWidth - barWidth / 2)
+                    .allowsHitTesting(false)
+            }
+            HStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    let on = litSlot == index
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 22, weight: .semibold))
+                        .symbolVariant(on ? .fill : .none)
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(on ? palette.ink : palette.tertiary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityLabel(item.label)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityAction { settle(on: index) }
+                }
+            }
+        }
+        .frame(height: Self.barHeight)
+        .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { setBarWidth(geo.size.width) }
+                    .onChange(of: geo.size.width) { _, next in setBarWidth(next) }
+                    .onChange(of: scenePhase) { _, phase in
+                        guard phase == .active else { return }
+                        setBarWidth(geo.size.width)
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            lens = restingSlot
+                            crossed = Int(restingSlot.rounded())
+                        }
+                    }
+            }
+            .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
+        .onAppear {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                lens = restingSlot
+                crossed = Int(restingSlot.rounded())
+            }
+        }
+        .onChange(of: section) { _, _ in
+            guard !dragging else { return }
+            let target = restingSlot
+            guard abs(lens - target) > 0.01 else { return }
+            withAnimation(lensSpring) { lens = target }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { value in
+                    guard barWidth > 1 else { return }
+                    let travel = hypot(value.translation.width, value.translation.height)
+                    guard travel > 3 else { return }
+                    dragging = true
+                    let width = barWidth / slots
+                    let next = min(slots - 1, max(0, value.location.x / width - 0.5))
+                    let slot = Int(next.rounded())
+                    if slot != crossed {
+                        crossed = slot
+                        tick.moved()
+                    }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { lens = next }
+                }
+                .onEnded { value in
+                    guard barWidth > 1 else { return }
+                    dragging = false
+                    settle(on: slotIndex(at: value.location.x, width: barWidth))
+                }
+        )
+    }
+
+    private func setBarWidth(_ next: CGFloat) {
+        guard next > 0, abs(next - barWidth) > 0.5 else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { barWidth = next }
+    }
+
+    private func slotIndex(at x: CGFloat, width: CGFloat) -> Int {
+        guard width > 0 else { return 0 }
+        let index = Int(x / (width / CGFloat(items.count)))
+        return min(max(index, 0), items.count - 1)
+    }
+
+    private func settle(on next: Int) {
+        let target = CGFloat(min(max(next, 0), items.count - 1))
+        withAnimation(lensSpring) { lens = target }
+        crossed = Int(target)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        section = items[Int(target)].section
+    }
+}
+
+private struct WorkerDockItem: Identifiable {
+    let section: WorkerSection
+    let label: String
+    let symbol: String
+    var id: WorkerSection { section }
+}
+
 struct WorkerView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+    @State private var section: WorkerSection = .dashboard
+    @State private var safeBottom: CGFloat = 34
     @State private var cameraTask: WorkerTask?
     @State private var shooting = false
     @State private var pending: PendingShot?
     @State private var sending = false
     @State private var failure: String?
     @State private var profile = false
+    @State private var choosingLanguage = false
+    @State private var workDay: String? = DayStamp.key(.now)
+    @State private var calendar = false
+    @State private var pill = CGRect.zero
+    @State private var cover = false
+    @State private var coverToken = 0
+    @State private var session = CalendarSession()
+    @State private var languageCode = ""
+    @State private var speech = WorkerSpeech()
+    @State private var reader = WorkerReader()
+    @State private var translation: TranslationSession.Configuration?
 
     private var place: WorkerPlace? {
         guard let desk = app.workerDesk else { return nil }
         return desk.homes.first { $0.id == app.workerHomeID } ?? desk.homes.first
     }
 
+    /// The language the worker UI is drawing. Local state, so a pick in the profile sheet repaints this screen.
+    private var voice: String {
+        languageCode.isEmpty ? app.workerLanguage : languageCode
+    }
+
+    private func say(_ phrase: WorkerPhrase) -> String {
+        WorkerCopy.say(phrase, voice)
+    }
+
+    private func applyLanguage(_ code: String) {
+        let chosen = WorkerLanguage.canonical(code)
+        guard WorkerLanguage.find(chosen) != nil else { return }
+        if chosen != voice { reader.halt() }
+        languageCode = chosen
+        app.chooseWorkerLanguage(chosen)
+    }
+
     var body: some View {
+        let language = voice
+        Group {
+            if language.isEmpty {
+                WorkerLanguageScreen(current: "", gate: true) { code in
+                    applyLanguage(code)
+                }
+            } else {
+                workerShell
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: language.isEmpty)
+        .environment(\.layoutDirection, WorkerLanguage.isRTL(language) ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: language.isEmpty ? "en" : language))
+        .translationTask(translation) { session in
+            await translateDesk(session)
+        }
+        .onChange(of: app.workerLanguage, initial: true) { _, next in
+            if languageCode != next {
+                reader.halt()
+                languageCode = next
+            }
+        }
+        .onDisappear { reader.halt() }
+        .onChange(of: translationKey, initial: true) { _, key in
+            let chosen = voice
+            speech.reset(to: chosen)
+            guard !key.isEmpty else {
+                translation = nil
+                return
+            }
+            var next = TranslationSession.Configuration(
+                source: nil,
+                target: Locale.Language(identifier: WorkerLanguage.canonical(chosen))
+            )
+            next.invalidate()
+            translation = next
+        }
+        .task { await app.refreshWorker() }
+    }
+
+    /// Language plus the household lines currently on screen. Changing either asks for a fresh translation.
+    private var translationKey: String {
+        let language = WorkerLanguage.canonical(voice)
+        guard !voice.isEmpty, language != "en" else { return "" }
+        return language + "\n" + visibleSources().joined(separator: "\n")
+    }
+
+    private func spoken(_ source: String) -> String {
+        speech.show(source, language: voice)
+    }
+
+    private func visibleSources() -> [String] {
+        var lines: [String] = []
+        for home in app.workerDesk?.homes ?? [] {
+            lines.append(home.name)
+        }
+        if let place {
+            for cluster in place.rooms + place.cars {
+                lines.append(cluster.title)
+                for task in cluster.tasks {
+                    lines.append(task.title)
+                }
+            }
+        }
+        lines.append(contentsOf: ["Postings", "Applied", "Accepted", "Apply", "Declined", "Nothing applied yet.", "Nothing accepted yet."])
+        var seen: Set<String> = []
+        return lines
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private func translateDesk(_ session: TranslationSession) async {
+        let language = WorkerLanguage.canonical(voice)
+        let sources = visibleSources().filter { key in
+            speech.text[key] == nil && WorkerLines.line(key, language) == key
+        }
+        guard !sources.isEmpty else { return }
+        guard (try? await session.prepareTranslation()) != nil else { return }
+        var pairs: [(String, String)] = []
+        for source in sources {
+            guard WorkerLanguage.canonical(voice) == language else { return }
+            guard let response = try? await session.translate(source) else { continue }
+            pairs.append((response.sourceText, response.targetText))
+        }
+        speech.keep(pairs)
+    }
+
+    private var workerShell: some View {
+        ZStack(alignment: .bottom) {
+            Group {
+                switch section {
+                case .dashboard: desk
+                case .community: WorkerCommunity(language: voice, spoken: spoken, say: say, onLanguage: { choosingLanguage = true })
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .dockClearance(DockClearance.overlap(bar: WorkerDock.barHeight, gap: WorkerDock.screenGap, safeBottom: safeBottom))
+            WorkerDock(section: $section, language: voice)
+                .padding(.horizontal, 12)
+                .padding(.bottom, WorkerDock.screenGap - safeBottom)
+        }
+        .workerLanguageSheet(open: $choosingLanguage, language: voice, onLanguage: applyLanguage)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onAppear { safeBottom = geo.safeAreaInsets.bottom }
+                    .onChange(of: geo.safeAreaInsets.bottom) { _, next in safeBottom = next }
+            }
+            .allowsHitTesting(false)
+        }
+        .pageSky()
+    }
+
+    private var desk: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let place {
                         if place.rooms.isEmpty, place.cars.isEmpty {
-                            Text("No tasks yet.")
+                            Text(say(.noTasks))
                                 .font(.callout)
                                 .foregroundStyle(palette.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -9460,7 +10988,7 @@ struct WorkerView: View {
                             placeCard(cluster)
                         }
                     } else {
-                        Text("No home yet.")
+                        Text(say(.noHome))
                             .font(.callout)
                             .foregroundStyle(palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -9472,33 +11000,61 @@ struct WorkerView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .refreshable { await app.refreshWorker() }
-            .task { await app.refreshWorker() }
-            .background(palette.canvas)
+            .id(voice)
+            .refreshable { await app.refreshWorker(day: workDay ?? DayKey.today) }
+            .pageSky()
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     homeMenu
-                        .fixedSize(horizontal: true, vertical: false)
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    DaySwitch(day: $workDay, open: $calendar, frame: $pill, compact: true)
                 }
                 .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        profile = true
-                    } label: {
+                    WorkerBarButtons(languageLabel: say(.language), profileLabel: say(.profile), onLanguage: { choosingLanguage = true }, onProfile: { profile = true }) {
                         workerMark
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Profile")
                 }
-                .sharedBackgroundVisibility((place?.portrait ?? "").isEmpty ? .automatic : .hidden)
+                .sharedBackgroundVisibility(.hidden)
             }
             .sheet(isPresented: $profile) {
-                WorkerProfile(name: app.workerDesk?.name ?? "", portrait: place?.portrait ?? "")
+                WorkerProfile(name: app.workerDesk?.name ?? "", portrait: place?.portrait ?? "", language: voice)
             }
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
-            .toolbarBackground(palette.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ternToolbar()
+            .background {
+                CalendarWindow(visible: cover, session: session, day: $workDay, open: $calendar)
+            }
+            .onChange(of: pill) { _, next in
+                session.pill = next
+            }
+            .onChange(of: palette) { _, next in
+                session.palette = next
+            }
+            .onAppear { session.palette = palette }
+            .onChange(of: calendar) { _, show in
+                coverToken += 1
+                let token = coverToken
+                if show {
+                    session.pill = pill
+                    session.palette = palette
+                    session.grown = false
+                    cover = true
+                } else {
+                    session.grown = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(420))
+                        if token == coverToken { cover = false }
+                    }
+                }
+            }
+            .onChange(of: workDay) { _, next in
+                guard !app.guestWorker else { return }
+                Task { await app.refreshWorker(day: next ?? DayKey.today) }
+            }
             .fullScreenCover(isPresented: $shooting, onDismiss: { cameraTask = nil }) {
                 CameraPick { image in
                     let task = cameraTask
@@ -9521,11 +11077,11 @@ struct WorkerView: View {
                     submit(shot)
                 })
             }
-            .alert("Could not save", isPresented: Binding(
+            .alert(say(.couldNotSave), isPresented: Binding(
                 get: { failure != nil },
                 set: { if !$0 { failure = nil } }
             )) {
-                Button("OK", role: .cancel) {}
+                Button(say(.ok), role: .cancel) {}
             } message: {
                 Text(failure ?? "")
             }
@@ -9546,14 +11102,17 @@ struct WorkerView: View {
                 .frame(width: 36, height: 36)
                 .clipShape(Circle())
             } else {
-                Image(systemName: "person")
+                Image(systemName: "person.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.ink)
             }
         }
     }
 
     private var homeMenu: some View {
         let homes = app.workerDesk?.homes ?? []
-        let title = place?.name ?? "Home"
+        let title = place.map { spoken($0.name) } ?? say(.home)
+        let label = homePill(title, choosable: homes.count > 1)
         return Group {
             if homes.count > 1 {
                 Menu {
@@ -9562,54 +11121,47 @@ struct WorkerView: View {
                             app.selectWorkerHome(home.id)
                         } label: {
                             if home.id == (place?.id ?? "") {
-                                Label(home.name, systemImage: "checkmark")
+                                Label(spoken(home.name), systemImage: "checkmark")
                             } else {
-                                Text(home.name)
+                                Text(spoken(home.name))
                             }
                         }
                     }
                 } label: {
-                    homeLabel(title, chevron: true)
+                    label
                 }
                 .buttonStyle(.plain)
             } else {
-                homeLabel(title, chevron: false)
+                label
+            }
+        }
+        .accessibilityLabel(say(.homes))
+    }
+
+    private func homePill(_ title: String, choosable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if choosable {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
             }
         }
         .foregroundStyle(palette.ink)
-        .accessibilityLabel("Homes")
-    }
-
-    private func homeLabel(_ title: String, chevron: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .lineLimit(1)
-            if chevron {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .bold))
-            }
-        }
+        .frame(minWidth: 0, maxWidth: 120, alignment: .leading)
+        .layoutPriority(-1)
     }
 
     private func placeCard(_ cluster: WorkerCluster) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(cluster.title)
+            Text(spoken(cluster.title))
                 .font(.body.weight(.medium))
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
             ForEach(cluster.tasks) { task in
-                WorkerSwipe(done: task.done) {
-                    if task.done {
-                        undo(task)
-                    } else if task.photo {
-                        presentCapture(task)
-                    } else {
-                        submit(PendingShot(task: task, image: UIImage()))
-                    }
-                } content: {
-                    taskRow(task)
-                }
+                taskRow(task)
             }
         }
         .padding(16)
@@ -9619,38 +11171,65 @@ struct WorkerView: View {
     }
 
     private func taskRow(_ task: WorkerTask) -> some View {
-        HStack(spacing: 12) {
-            Text(task.title)
+        let reading = reader.speakingID == task.id
+        let day = workDay ?? DayKey.today
+        let done = app.taskDone(task, day: day)
+        return HStack(spacing: 8) {
+            Text(spoken(task.title))
                 .font(.callout)
                 .foregroundStyle(palette.ink)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if task.done {
-                Text("Done")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.ink)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(palette.fill, in: Capsule())
-            } else if task.photo {
+                .truncationMode(.tail)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            if task.photo, !done {
                 Image(systemName: "camera.fill")
                     .font(.caption2)
                     .foregroundStyle(palette.secondary)
+                    .fixedSize()
             }
-            if !task.detail.isEmpty {
-                Text(task.detail)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.ink)
-                    .lineLimit(1)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(palette.fill, in: Capsule())
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if done {
+                    undo(task)
+                } else if task.photo {
+                    presentCapture(task)
+                } else {
+                    submit(PendingShot(task: task, image: UIImage()))
+                }
+            } label: {
+                Image(systemName: done ? "arrow.uturn.backward" : "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(done ? palette.ink : palette.onInverse)
+                    .frame(width: 36, height: 36)
+                    .background(done ? palette.fill : palette.inverse, in: Circle())
             }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel(done ? say(.undo) : say(.done))
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                reader.toggle(task.id, text: spokenLine(task), language: voice)
+            } label: {
+                Image(systemName: reading ? "stop.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(reading ? palette.inverse : palette.onInverse)
+                    .frame(width: 36, height: 36)
+                    .background(reading ? palette.fillStrong : palette.inverse, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel(spoken(task.title))
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
         .frame(height: 48)
         .frame(maxWidth: .infinity)
         .background(palette.canvas, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func spokenLine(_ task: WorkerTask) -> String {
+        spoken(task.title)
     }
 
     private func presentCapture(_ task: WorkerTask) {
@@ -9658,7 +11237,7 @@ struct WorkerView: View {
         Task { @MainActor in
             guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
                 cameraTask = nil
-                failure = "A live photo is needed, and this device has no camera."
+                failure = say(.camera)
                 return
             }
             shooting = true
@@ -9669,21 +11248,29 @@ struct WorkerView: View {
         presentCapture(task)
     }
 
+    private var selectedDay: String { workDay ?? DayKey.today }
+
     private func submit(_ shot: PendingShot) {
         guard !sending, let home = place?.id else { return }
+        let day = selectedDay
+        if app.guestWorker {
+            app.markGuestTask(shot.task.id, day: day, done: true)
+            pending = nil
+            return
+        }
         sending = true
         let photo = shot.image.size == .zero ? nil : jpeg(shot.image)
         Task {
             do {
                 try await StaffAccess.finish(
                     home: home,
-                    day: DayKey.today,
+                    day: day,
                     title: shot.task.title,
                     place: shot.task.place,
                     photo: photo
                 )
                 pending = nil
-                await app.refreshWorker()
+                await app.refreshWorker(day: day)
             } catch {
                 let text = StaffAccess.message(error)
                 if text.localizedCaseInsensitiveContains("photo") {
@@ -9697,11 +11284,16 @@ struct WorkerView: View {
     }
 
     private func undo(_ task: WorkerTask) {
+        let day = selectedDay
+        if app.guestWorker {
+            app.markGuestTask(task.id, day: day, done: false)
+            return
+        }
         guard let home = place?.id else { return }
         Task {
             do {
-                try await StaffAccess.revert(home: home, day: DayKey.today, title: task.title, place: task.place)
-                await app.refreshWorker()
+                try await StaffAccess.revert(home: home, day: day, title: task.title, place: task.place)
+                await app.refreshWorker(day: day)
             } catch {
                 failure = StaffAccess.message(error)
             }
@@ -9709,19 +11301,554 @@ struct WorkerView: View {
     }
 }
 
-private struct WorkerProfile: View {
-    var name: String
-    var portrait: String
+private struct BidRef: Identifiable, Hashable {
+    var id: String
+}
+
+/// The posting a worker applied for. Accepted work is tracked here, away from the open list.
+private struct CoverTrack: View {
+    var bidID: String
+    var speak: (String) -> String
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
-    @State private var choosingAppearance = false
+
+    private var bid: CoverBid? {
+        app.coverBids.first { $0.id == bidID }
+    }
+
+    private var post: CommunityPost? {
+        guard let bid else { return nil }
+        return app.posts.first { $0.id == bid.postID }
+    }
+
+    private var taken: Bool {
+        guard let bid else { return false }
+        return app.coverBids.contains { $0.postID == bid.postID && $0.status == .approved }
+    }
+
+    var body: some View {
+        let current = bid
+        let parsed = post.map { RequestBody.parse($0.details) }
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let current {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(speak(current.authorName.isEmpty ? "A home" : current.authorName))
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(palette.ink)
+                                .lineLimit(2)
+                            Text(speak([current.kind, statusWord(current.status)].filter { !$0.isEmpty }.joined(separator: " · ")))
+                                .font(.subheadline)
+                                .foregroundStyle(palette.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if let parsed, let money = RequestBody.money(parsed.salary) {
+                            Text(money)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(palette.ink)
+                        }
+                        if let parsed, !parsed.dates.isEmpty {
+                            Text(speak(RequestBody.schedule(parsed.dates, hours: parsed.hours)))
+                                .font(.subheadline)
+                                .foregroundStyle(palette.ink)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let parsed, !parsed.lines.isEmpty {
+                            VStack(spacing: 8) {
+                                ForEach(Array(parsed.lines.enumerated()), id: \.offset) { _, line in
+                                    taskRow(line, bid: current)
+                                }
+                            }
+                        } else {
+                            Text(speak("No tasks on this posting."))
+                                .font(.subheadline)
+                                .foregroundStyle(palette.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+            }
+            .background(palette.canvas)
+            .navigationTitle(speak("Posting"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+            .safeAreaInset(edge: .bottom) {
+                if current?.status == .declined, let post, !taken {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        app.applyForPost(post, community: current?.community ?? "", worker: current?.worker ?? "")
+                        dismiss()
+                    } label: {
+                        Text(speak("Apply"))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(palette.onInverse)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(palette.inverse, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                    .background(palette.canvas)
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationBackground(palette.canvas)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func taskRow(_ line: (place: String, title: String), bid: CoverBid) -> some View {
+        let done = bid.did(line.title)
+        let tracking = bid.status == .approved
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(speak(line.title))
+                    .font(.callout)
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(2)
+                if !line.place.isEmpty {
+                    Text(speak(line.place))
+                        .font(.caption)
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if tracking {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    app.toggleCoverTask(bid.id, title: line.title)
+                } label: {
+                    Image(systemName: done ? "arrow.uturn.backward" : "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(done ? palette.ink : palette.onInverse)
+                        .frame(width: 36, height: 36)
+                        .background(done ? palette.fill : palette.inverse, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(done ? speak("Undo") : speak("Done"))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func statusWord(_ status: CoverStatus) -> String {
+        switch status {
+        case .pending: "Applied"
+        case .approved: "Accepted"
+        case .declined: "Declined"
+        }
+    }
+}
+
+private struct WorkerCommunity: View {
+    var language: String
+    var spoken: (String) -> String
+    var say: (WorkerPhrase) -> String
+    var onLanguage: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @State private var posts: [CommunityPost] = []
+    @State private var opened: CommunityPost?
+    @State private var loading = false
+    @State private var profile = false
+    @State private var lane: CommunityLane = .postings
+    @State private var openedBid: BidRef?
+
+    private var place: WorkerPlace? {
+        guard let desk = app.workerDesk else { return nil }
+        return desk.homes.first { $0.id == app.workerHomeID } ?? desk.homes.first
+    }
+
+    private var emptyTitle: String {
+        let name = place?.community.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if name.isEmpty { return say(.noRequests) }
+        return say(.noRequestsIn).replacingOccurrences(of: "%@", with: name)
+    }
+
+    private var workerName: String {
+        app.workerDesk?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private var communityName: String {
+        place?.community.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private var workerKind: String {
+        app.workerDesk?.kind.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private func sameKind(_ kind: String) -> Bool {
+        let mine = workerKind
+        guard !mine.isEmpty else { return true }
+        return kind.caseInsensitiveCompare(mine) == .orderedSame
+    }
+
+    private var visiblePosts: [CommunityPost] {
+        posts.filter { post in
+            sameKind(post.kind) && !app.coverBids.contains { $0.postID == post.id && $0.status == .approved }
+        }
+    }
+
+    private var waitingCount: Int {
+        mineBids.filter { $0.status == .pending }.count
+    }
+
+    private var acceptedCount: Int {
+        mineBids.filter { $0.status == .approved }.count
+    }
+
+    private var mineBids: [CoverBid] {
+        guard !workerName.isEmpty else { return [] }
+        return app.coverBids.filter {
+            $0.worker.caseInsensitiveCompare(workerName) == .orderedSame
+                && sameKind($0.kind)
+                && (communityName.isEmpty || $0.community.caseInsensitiveCompare(communityName) == .orderedSame)
+        }
+    }
+
+    @ViewBuilder
+    private var workerPostings: some View {
+        if loading, posts.isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else if visiblePosts.isEmpty {
+            Text(emptyTitle)
+                .font(.body)
+                .foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            ForEach(visiblePosts) { post in
+                let bid = app.coverBid(for: post, worker: workerName)
+                RequestCard(
+                    post: post,
+                    mine: post.authorId == app.me,
+                    speak: spoken,
+                    foot: spoken(postingWord(bid)),
+                    footEnabled: bid == nil || bid?.status == .declined,
+                    footAction: {
+                        app.applyForPost(post, community: communityName, worker: workerName)
+                    }
+                ) {
+                    opened = post
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func workerList(_ statuses: [CoverStatus], empty: String) -> some View {
+        let rows = mineBids
+            .filter { statuses.contains($0.status) }
+            .sorted { $0.createdAt > $1.createdAt }
+        if rows.isEmpty {
+            Text(spoken(empty))
+                .font(.body)
+                .foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            ForEach(rows) { bid in
+                workerBid(bid)
+            }
+        }
+    }
+
+    private func workerBid(_ bid: CoverBid) -> some View {
+        let post = posts.first { $0.id == bid.postID }
+        let parsed = post.map { RequestBody.parse($0.details) }
+        let done = parsed?.lines.filter { bid.did($0.title) }.count ?? bid.finished.count
+        let total = parsed?.lines.count ?? 0
+        let progress = bid.status == .approved && total > 0 ? "\(done) of \(total)" : ""
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            openedBid = BidRef(id: bid.id)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(spoken(post?.authorName.isEmpty == false ? (post?.authorName ?? bid.authorName) : bid.authorName))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                    Text(spoken([bid.kind, approvalWord(bid.status), progress].filter { !$0.isEmpty }.joined(separator: " · ")))
+                        .font(.subheadline)
+                        .foregroundStyle(palette.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.tertiary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(spoken("Opens the posting"))
+    }
+
+    private func postingWord(_ bid: CoverBid?) -> String {
+        switch bid?.status {
+        case .pending: "Applied"
+        case .approved: "Accepted"
+        default: "Apply"
+        }
+    }
+
+    private func approvalWord(_ status: CoverStatus) -> String {
+        switch status {
+        case .pending: "Applied"
+        case .approved: "Accepted"
+        case .declined: "Declined"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                CommunityLanes(lane: $lane, items: [
+                    CommunityLaneItem(id: .postings, title: spoken("Postings"), count: 0),
+                    CommunityLaneItem(id: .applied, title: spoken("Applied"), count: waitingCount),
+                    CommunityLaneItem(id: .accepted, title: spoken("Accepted"), count: acceptedCount)
+                ])
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch lane {
+                        case .applied:
+                            workerList([.pending, .declined], empty: "Nothing applied yet.")
+                        case .accepted:
+                            workerList([.approved], empty: "Nothing accepted yet.")
+                        default:
+                            workerPostings
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+                }
+                .refreshable { await load() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .pageSky()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    homeMenu
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    WorkerBarButtons(languageLabel: say(.language), profileLabel: say(.profile), onLanguage: onLanguage, onProfile: { profile = true }) {
+                        workerMark
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+            .ternToolbar()
+            .sheet(isPresented: $profile) {
+                WorkerProfile(name: app.workerDesk?.name ?? "", portrait: place?.portrait ?? "", language: language)
+            }
+            .sheet(item: $opened) { post in
+                RequestDrawer(post: post, mine: post.authorId == app.me, speak: spoken) {
+                    opened = nil
+                    app.closePost(post)
+                }
+            }
+            .sheet(item: $openedBid) { ref in
+                CoverTrack(bidID: ref.id, speak: spoken)
+            }
+            .task(id: place?.id ?? "") { await load() }
+        }
+    }
+
+    private var workerMark: some View {
+        let portrait = place?.portrait ?? ""
+        return Group {
+            if let url = URL(string: portrait), !portrait.isEmpty {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "person")
+                    }
+                }
+                .frame(width: 36, height: 36)
+                .clipShape(Circle())
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+            }
+        }
+    }
+
+    private var homeMenu: some View {
+        let homes = app.workerDesk?.homes ?? []
+        let title = place.map { spoken($0.name) } ?? say(.home)
+        let label = homePill(title, choosable: homes.count > 1)
+        return Group {
+            if homes.count > 1 {
+                Menu {
+                    ForEach(homes) { home in
+                        Button {
+                            app.selectWorkerHome(home.id)
+                        } label: {
+                            if home.id == (place?.id ?? "") {
+                                Label(spoken(home.name), systemImage: "checkmark")
+                            } else {
+                                Text(spoken(home.name))
+                            }
+                        }
+                    }
+                } label: {
+                    label
+                }
+                .buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .accessibilityLabel(say(.homes))
+    }
+
+    private func homePill(_ title: String, choosable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if choosable {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+            }
+        }
+        .foregroundStyle(palette.ink)
+        .frame(minWidth: 0, maxWidth: 120, alignment: .leading)
+        .layoutPriority(-1)
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        let name = place?.community.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if LoginBypass.on || app.guestWorker {
+            posts = DemoHomes.posts(named: name)
+            return
+        }
+        if app.me == nil { app.me = await CommunityBoard.me() }
+        let key = place?.communityKey.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !key.isEmpty {
+            posts = (try? await CommunityBoard.posts(in: key)) ?? []
+        } else if !name.isEmpty {
+            posts = (try? await CommunityBoard.posts(named: name)) ?? []
+        } else {
+            posts = (try? await CommunityBoard.openPosts()) ?? []
+        }
+    }
+}
+
+/// Globe and profile stay one bar item, so a narrow phone cannot fold them into a dead overflow menu.
+struct WorkerBarButtons<Mark: View>: View {
+    var languageLabel: String
+    var profileLabel: String
+    var onLanguage: () -> Void
+    var onProfile: () -> Void
+    @ViewBuilder var mark: () -> Mark
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 8) {
+            control(languageLabel, action: onLanguage) {
+                Image(systemName: "globe")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+            }
+            control(profileLabel, action: onProfile) {
+                mark()
+            }
+        }
+        .fixedSize()
+    }
+
+    private func control<Label: View>(_ title: String, action: @escaping () -> Void, @ViewBuilder label: () -> Label) -> some View {
+        Button(action: action) {
+            label()
+                .frame(width: 36, height: 36)
+                .background(palette.fill, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+private extension View {
+    func workerLanguageSheet(open: Binding<Bool>, language: String, onLanguage: @escaping (String) -> Void) -> some View {
+        modifier(WorkerLanguageSheet(open: open, language: language, onLanguage: onLanguage))
+    }
+}
+
+private struct WorkerLanguageSheet: ViewModifier {
+    @Binding var open: Bool
+    var language: String
+    var onLanguage: (String) -> Void
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $open) {
+            NavigationStack {
+                WorkerLanguageScreen(current: language, gate: false) { code in
+                    onLanguage(code)
+                    open = false
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(role: .close) { open = false }
+                    }
+                }
+                .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
+            }
+            .presentationDetents([.large])
+            .presentationBackground(palette.canvas)
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+private struct WorkerProfile: View {
+    var name: String
+    var portrait: String
+    var language: String
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var photoItem: PhotosPickerItem?
     @State private var saving = false
     @State private var failed = false
 
     private var locked: Bool { !portrait.isEmpty }
+    private var voice: String { language }
 
     var body: some View {
         NavigationStack {
@@ -9733,39 +11860,19 @@ private struct WorkerProfile: View {
                             Button {
                                 picking = true
                             } label: {
-                                Text(saving ? "Saving photo" : "Add photo")
+                                Text(saving ? say(.savingPhoto) : say(.addPhoto))
                                     .font(.subheadline)
                                     .foregroundStyle(palette.secondary)
                             }
                             .buttonStyle(.plain)
                             .disabled(saving)
                         }
-                        Text(name.isEmpty ? "You" : name)
+                        Text(name.isEmpty ? say(.you) : name)
                             .font(.body.weight(.medium))
                             .foregroundStyle(palette.ink)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 18)
-                    Rectangle()
-                        .fill(palette.line)
-                        .frame(height: 1)
-                        .padding(.horizontal, 16)
-                    Button {
-                        choosingAppearance = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("Appearance")
-                                .foregroundStyle(palette.ink)
-                            Spacer(minLength: 8)
-                            Text(app.theme.title)
-                                .foregroundStyle(palette.secondary)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(palette.tertiary)
-                        }
-                        .padding(16)
-                    }
-                    .buttonStyle(.plain)
                 }
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(22)
@@ -9780,7 +11887,7 @@ private struct WorkerProfile: View {
                         app.logOut()
                     }
                 } label: {
-                    Text("Log out")
+                    Text(say(.logOut))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity)
@@ -9793,7 +11900,8 @@ private struct WorkerProfile: View {
                 .padding(.bottom, 6)
                 .background(palette.canvas)
             }
-            .navigationTitle("Profile")
+            .id(voice)
+            .navigationTitle(say(.profile))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -9806,16 +11914,17 @@ private struct WorkerProfile: View {
                 guard let item, !locked else { return }
                 Task { await save(item) }
             }
-            .alert("Could not save the photo", isPresented: $failed) {
-                Button("OK", role: .cancel) {}
-            }
-            .sheet(isPresented: $choosingAppearance) {
-                AppearanceWheel()
+            .alert(say(.couldNotSavePhoto), isPresented: $failed) {
+                Button(say(.ok), role: .cancel) {}
             }
         }
         .presentationDetents([.large])
         .presentationBackground(palette.canvas)
         .presentationDragIndicator(.visible)
+    }
+
+    private func say(_ phrase: WorkerPhrase) -> String {
+        WorkerCopy.say(phrase, voice)
     }
 
     @ViewBuilder
@@ -9880,139 +11989,17 @@ private struct ProofLink: Identifiable {
     var id: String { url.absoluteString }
 }
 
-private struct WorkerSwipe<Content: View>: View {
-    var done: Bool
-    var action: () -> Void
-    @ViewBuilder var content: () -> Content
-    @State private var offset: CGFloat = 0
-    @State private var width: CGFloat = 1
-
-    var body: some View {
-        ZStack {
-            HStack {
-                if done {
-                    Text("Undo")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.leading, 16)
-                    Spacer()
-                } else {
-                    Spacer()
-                    Text("Done")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.trailing, 16)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(
-                (done ? Color.orange : Color(red: 0.29, green: 0.93, blue: 0.42)),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .opacity(abs(offset) > 8 ? 1 : 0)
-            content()
-                .offset(x: offset)
-                .gesture(
-                    DragGesture(minimumDistance: 18, coordinateSpace: .local)
-                        .onChanged { value in
-                            let travel = value.translation.width
-                            let limit = max(width, 1)
-                            offset = done ? min(limit, max(0, travel)) : max(-limit, min(0, travel))
-                        }
-                        .onEnded { value in
-                            let limit = max(width, 1)
-                            let go = done ? value.translation.width > limit * 0.72 : value.translation.width < -limit * 0.72
-                            if go {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    offset = done ? limit : -limit
-                                }
-                                action()
-                                Task { @MainActor in
-                                    try? await Task.sleep(for: .milliseconds(180))
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                        offset = 0
-                                    }
-                                }
-                            } else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    offset = 0
-                                }
-                            }
-                        }
-                )
-        }
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { width = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, next in width = next }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .onChange(of: done) { _, _ in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                offset = 0
-            }
-        }
-    }
-}
-
-private struct SlideConfirm: View {
-    var title: String
-    var enabled: Bool
-    var onConfirm: () -> Void
-    @Environment(\.palette) private var palette
-    @State private var drag: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { proxy in
-            let limit = max(0, proxy.size.width - 56)
-            ZStack(alignment: .leading) {
-                Capsule().fill(palette.fill)
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(enabled ? palette.secondary : palette.tertiary)
-                    .frame(maxWidth: .infinity)
-                Circle()
-                    .fill(enabled ? palette.inverse : palette.surface)
-                    .frame(width: 48, height: 48)
-                    .overlay {
-                        Image(systemName: "chevron.right")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(enabled ? palette.onInverse : palette.tertiary)
-                    }
-                    .padding(4)
-                    .offset(x: drag)
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard enabled else { return }
-                                drag = min(limit, max(0, value.translation.width))
-                            }
-                            .onEnded { _ in
-                                if enabled, limit > 0, drag > limit * 0.85 {
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    onConfirm()
-                                }
-                                drag = 0
-                            }
-                    )
-            }
-        }
-        .frame(height: 56)
-        .opacity(enabled ? 1 : 0.72)
-        .allowsHitTesting(enabled)
-    }
-}
-
 private struct ShotPreview: View {
     var image: UIImage
     var busy: Bool
     var retake: () -> Void
     var submit: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+
+    private func say(_ phrase: WorkerPhrase) -> String {
+        WorkerCopy.say(phrase, app.workerLanguage)
+    }
 
     var body: some View {
         NavigationStack {
@@ -10023,7 +12010,7 @@ private struct ShotPreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 Button(action: retake) {
-                    Text("Retake")
+                    Text(say(.retake))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(palette.ink)
                         .frame(maxWidth: .infinity)
@@ -10037,12 +12024,20 @@ private struct ShotPreview: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                 } else {
-                    SlideConfirm(title: "Slide to submit", enabled: true, onConfirm: submit)
+                    Button(action: submit) {
+                        Text(say(.done))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(palette.onInverse)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(palette.inverse, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(22)
             .background(palette.canvas)
-            .navigationTitle("Photo")
+            .navigationTitle(say(.photo))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(palette == .dark ? .dark : .light, for: .navigationBar)
         }

@@ -11,7 +11,7 @@ final class AppModel {
     var screen: Screen = .gate
     var portal = PortalState.empty
     var addingHome = false
-    var theme: ThemeChoice = .system
+    var theme: ThemeChoice = .dark
     var owner = OwnerIdentity(first: "", last: "", gender: nil)
     var photo: UIImage?
     var posts: [CommunityPost] = []
@@ -25,7 +25,18 @@ final class AppModel {
     var tasking: PortalPerson?
     var workerDesk: WorkerDesk?
     var workerHomeID = ""
+    var workerLanguage = ""
+    /// True while the household worker is the local sample, with sign-in turned off.
+    var guestWorker = false
+    /// Guest completions for each calendar day. The sample tasks stay the same; only the ticks move.
+    var guestDone: [String: Set<String>] = [:]
+    /// Applications from household workers to community postings. Shared across owner and worker on this phone.
+    var coverBids: [CoverBid] = []
+    var managedWorkerID = ""
     var openPeople = false
+    var propertyBook = PropertyBook.empty
+    /// One family for this owner. Homes do not each keep their own.
+    var family: [FamilyPerson] = DemoHomes.family
 
     var ownerName: String {
         let name = owner.name.trimmingCharacters(in: .whitespaces)
@@ -33,10 +44,11 @@ final class AppModel {
     }
 
     func boot() {
-        if let raw = UserDefaults.standard.string(forKey: "theme"),
-           let saved = ThemeChoice(rawValue: raw) {
-            theme = saved
+        if let saved = UserDefaults.standard.string(forKey: WorkerLanguage.storageKey),
+           WorkerLanguage.find(saved) != nil {
+            workerLanguage = saved
         }
+        theme = .dark
         @Dependency(\.householdStore) var store
         if let saved = try? store.load() {
             portal = saved
@@ -51,6 +63,7 @@ final class AppModel {
             owner = identity(from: portal)
         }
         photo = ProfileImage.load()
+        coverBids = CoverBoard.load()
         UserDefaults.standard.removeObject(forKey: "requests")
         applyInterfaceStyle()
         Task { await restoreSession() }
@@ -84,8 +97,8 @@ final class AppModel {
         go(.worker)
     }
 
-    func refreshWorker() async {
-        guard let next = try? await StaffAccess.home(day: DayKey.today) else { return }
+    func refreshWorker(day: String = DayKey.today) async {
+        guard let next = try? await StaffAccess.home(day: day) else { return }
         workerDesk = next
         if !next.homes.contains(where: { $0.id == workerHomeID }) {
             workerHomeID = next.homes.first?.id ?? ""
@@ -94,6 +107,13 @@ final class AppModel {
 
     func selectWorkerHome(_ id: String) {
         workerHomeID = id
+    }
+
+    func chooseWorkerLanguage(_ code: String) {
+        let language = WorkerLanguage.canonical(code)
+        guard WorkerLanguage.find(language) != nil else { return }
+        workerLanguage = language
+        UserDefaults.standard.set(language, forKey: WorkerLanguage.storageKey)
     }
 
     func replacePortal(_ state: PortalState) {
@@ -116,6 +136,7 @@ final class AppModel {
     private func restoreSession() async {
         defer { restoring = false }
         guard screen == .gate else { return }
+        guard !LoginBypass.on else { return }
         // The Keychain session outlives an uninstall; UserDefaults does not.
         if !UserDefaults.standard.bool(forKey: "installed") {
             UserDefaults.standard.set(true, forKey: "installed")
@@ -147,6 +168,16 @@ final class AppModel {
             } else if HouseholdCloud.pending, !portal.homes.isEmpty {
                 screen = .owner
                 if !settleHomeTasks() { remember(portal) }
+            } else if let book = await PropertyStore.pull(), book.ready {
+                propertyBook = book.withDemo
+                screen = .propertyManager
+                if propertyBook != book {
+                    Task { await PropertyStore.push(propertyBook) }
+                }
+            } else if AccountKind.current == .propertyManager {
+                propertyBook = (await PropertyStore.pull() ?? .empty).withDemo
+                screen = .propertyManager
+                Task { await PropertyStore.push(propertyBook) }
             } else {
                 forgetLocal()
                 signedIn = SignedInPerson(givenName: owner.first, familyName: owner.last, photoURL: nil)
@@ -201,6 +232,11 @@ final class AppModel {
     }
 
     func loadPosts() async {
+        if LoginBypass.on {
+            posts = DemoHomes.posts(named: portal.active.community)
+            postError = nil
+            return
+        }
         let key = portal.active.communityKey
         guard !key.isEmpty else { return }
         if me == nil { me = await CommunityBoard.me() }
@@ -211,6 +247,71 @@ final class AppModel {
         } catch {
             postError = "Couldn't load posts."
         }
+    }
+
+    func pendingCovers(in community: String) -> Int {
+        let name = community.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return 0 }
+        return coverBids.filter { $0.status == .pending && $0.community.caseInsensitiveCompare(name) == .orderedSame }.count
+    }
+
+    func coverBid(for post: CommunityPost, worker: String) -> CoverBid? {
+        let name = worker.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return coverBids.first { $0.postID == post.id && $0.worker.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    func applyForPost(_ post: CommunityPost, community: String, worker: String) {
+        let place = community.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = worker.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !place.isEmpty, !name.isEmpty else { return }
+        if coverBids.contains(where: { $0.postID == post.id && $0.status == .approved }) { return }
+        if let index = coverBids.firstIndex(where: { $0.postID == post.id && $0.worker.caseInsensitiveCompare(name) == .orderedSame }) {
+            guard coverBids[index].status == .declined else { return }
+            coverBids[index].status = .pending
+            coverBids[index].createdAt = Date()
+            coverBids[index].finished = []
+        } else {
+            coverBids.append(CoverBid(
+                id: UUID().uuidString,
+                postID: post.id,
+                community: place,
+                authorName: post.authorName,
+                kind: post.kind,
+                worker: name,
+                status: .pending,
+                createdAt: Date(),
+                finished: []
+            ))
+        }
+        CoverBoard.save(coverBids)
+    }
+
+    func decideCover(_ id: String, status: CoverStatus) {
+        guard let index = coverBids.firstIndex(where: { $0.id == id }) else { return }
+        if status == .approved {
+            let post = coverBids[index].postID
+            if coverBids.contains(where: { $0.postID == post && $0.id != id && $0.status == .approved }) { return }
+            coverBids[index].status = .approved
+            for cursor in coverBids.indices where coverBids[cursor].postID == post && coverBids[cursor].id != id && coverBids[cursor].status == .pending {
+                coverBids[cursor].status = .declined
+                coverBids[cursor].finished = []
+            }
+        } else {
+            coverBids[index].status = status
+            coverBids[index].finished = []
+        }
+        CoverBoard.save(coverBids)
+    }
+
+    func toggleCoverTask(_ id: String, title: String) {
+        guard let index = coverBids.firstIndex(where: { $0.id == id }), coverBids[index].status == .approved else { return }
+        if let found = coverBids[index].finished.firstIndex(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) {
+            coverBids[index].finished.remove(at: found)
+        } else {
+            coverBids[index].finished.append(title)
+        }
+        CoverBoard.save(coverBids)
     }
 
     func closePost(_ post: CommunityPost) {
@@ -263,7 +364,7 @@ final class AppModel {
             UserDefaults.standard.set(data, forKey: "owner")
         }
         let display = ownerName
-        let detail = owner.gender?.title ?? "Manager"
+        let detail = owner.gender?.title ?? "Owner"
         for index in portal.homes.indices {
             guard let person = portal.homes[index].people.firstIndex(where: { $0.id == "you" || $0.name == "You" }) else { continue }
             portal.homes[index].people[person].name = display
@@ -1006,12 +1107,234 @@ final class AppModel {
 
     func showLogin(_ role: Role) { go(.login(role)) }
 
+    func enterOwnerDirect() {
+        restorePropertyBook()
+        AccountKind.set(.owner)
+        portal = DemoHomes.portal
+        family = DemoHomes.family
+        owner = OwnerIdentity(first: "Meera", last: "Iyer", gender: .female)
+        remember(portal)
+        go(.owner)
+    }
+
+    func enterManagerDirect() {
+        restorePropertyBook()
+        AccountKind.set(.propertyManager)
+        go(.propertyManager)
+    }
+
+    func enterHouseholdWorker() async {
+        if LoginBypass.on {
+            workerDesk = .preview
+            workerHomeID = WorkerDesk.preview.homes.first?.id ?? ""
+            guestWorker = true
+            go(.worker)
+            return
+        }
+        if (try? await TernedBackend.client.auth.session) != nil {
+            await refreshWorker()
+        }
+        if workerDesk == nil || workerDesk?.homes.isEmpty == true {
+            workerDesk = .preview
+            workerHomeID = WorkerDesk.preview.homes.first?.id ?? ""
+            guestWorker = true
+        } else {
+            guestWorker = false
+        }
+        go(.worker)
+    }
+
+    @discardableResult
+    func saveLifePerson(_ member: PortalMember) -> String {
+        let name = member.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return member.id }
+        if let index = family.firstIndex(where: { $0.id == member.id }) {
+            family[index].name = name
+            family[index].relation = member.relation
+            family[index].born = member.born
+            return member.id
+        }
+        let id = member.id.isEmpty ? UUID().uuidString : member.id
+            family.append(FamilyPerson(
+                id: id,
+                name: name,
+                relation: member.relation,
+                born: member.born,
+                primary: false,
+                note: "",
+                care: [],
+                portrait: ""
+            ))
+        return id
+    }
+
+    func chooseLifeRole(_ id: String, primary: Bool) {
+        guard let index = family.firstIndex(where: { $0.id == id }) else { return }
+        if primary {
+            for cursor in family.indices {
+                family[cursor].primary = family[cursor].id == id
+            }
+        } else {
+            family[index].primary = false
+        }
+    }
+
+    func saveFamily(_ person: FamilyPerson) {
+        let name = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let index = family.firstIndex(where: { $0.id == person.id }) {
+            var next = person
+            next.name = name
+            next.care = family[index].care
+            next.note = family[index].note
+            next.primary = family[index].primary
+            next.female = family[index].female
+            next.spouseID = family[index].spouseID
+            next.parentIDs = family[index].parentIDs
+            next.accessAll = family[index].accessAll
+            next.accessHomeIDs = family[index].accessHomeIDs
+            family[index] = next
+        } else {
+            var next = person
+            next.name = name
+            if next.id.isEmpty { next.id = UUID().uuidString }
+            next.primary = false
+            next.care = []
+            next.note = ""
+            family.append(next)
+        }
+    }
+
+    /// Connects someone as a husband, wife, child, or parent. Children of one spouse become children of the other. Two parents of the same person become a couple.
+    func linkFamily(_ id: String, as role: String, to anchorID: String) {
+        guard id != anchorID,
+              let person = family.firstIndex(where: { $0.id == id }),
+              family.contains(where: { $0.id == anchorID }) else { return }
+        switch role {
+        case "Wife", "Mother", "Daughter": family[person].female = true
+        case "Husband", "Father", "Son": family[person].female = false
+        default: break
+        }
+        switch role {
+        case "Husband", "Wife":
+            joinSpouses(id, anchorID)
+        case "Son", "Daughter":
+            var parents = [anchorID]
+            if let anchor = family.first(where: { $0.id == anchorID }), !anchor.spouseID.isEmpty {
+                parents.append(anchor.spouseID)
+            }
+            if let index = family.firstIndex(where: { $0.id == id }) {
+                family[index].parentIDs = parents
+            }
+        case "Father", "Mother":
+            if let anchor = family.firstIndex(where: { $0.id == anchorID }), !family[anchor].parentIDs.contains(id) {
+                family[anchor].parentIDs.append(id)
+            }
+            if let anchor = family.first(where: { $0.id == anchorID }), anchor.parentIDs.count >= 2 {
+                let parents = anchor.parentIDs
+                joinSpouses(parents[0], parents[1])
+            }
+        default:
+            break
+        }
+    }
+
+    func setFamilyAccess(_ id: String, all: Bool, homes: [String]) {
+        guard let index = family.firstIndex(where: { $0.id == id }), !family[index].primary else { return }
+        family[index].accessAll = all
+        family[index].accessHomeIDs = all ? [] : homes
+    }
+
+    private func joinSpouses(_ first: String, _ second: String) {
+        guard first != second else { return }
+        for index in family.indices {
+            if family[index].spouseID == first || family[index].spouseID == second {
+                family[index].spouseID = ""
+            }
+        }
+        if let index = family.firstIndex(where: { $0.id == first }) { family[index].spouseID = second }
+        if let index = family.firstIndex(where: { $0.id == second }) { family[index].spouseID = first }
+        for index in family.indices {
+            let parents = family[index].parentIDs
+            if parents.contains(first), !parents.contains(second) { family[index].parentIDs.append(second) }
+            if parents.contains(second), !parents.contains(first) { family[index].parentIDs.append(first) }
+        }
+    }
+
+    func removeFamilyPerson(_ id: String) {
+        family.removeAll { $0.id == id }
+    }
+
+    func markFamilyCare(_ personID: String, _ careID: String) {
+        guard let person = family.firstIndex(where: { $0.id == personID }),
+              let care = family[person].care.firstIndex(where: { $0.id == careID }) else { return }
+        family[person].care[care].done.toggle()
+    }
+
+    func enterManagedWorker() {
+        restorePropertyBook()
+        if !propertyBook.staff.contains(where: { $0.id == managedWorkerID }) {
+            managedWorkerID = propertyBook.staff.first { $0.trade == .plumber }?.id ?? propertyBook.staff.first?.id ?? ""
+        }
+        go(.managedWorker)
+    }
+
+    private func restorePropertyBook() {
+        if propertyBook.units.isEmpty, propertyBook.communities.isEmpty {
+            propertyBook = PropertyStore.deviceBook() ?? .demo
+        }
+        let next = propertyBook.includingManagedAssets()
+        guard next != propertyBook else { return }
+        propertyBook = next
+        PropertyStore.saveDevice(next)
+    }
+
+    func taskDone(_ task: WorkerTask, day: String) -> Bool {
+        guard guestWorker else { return task.done }
+        if let marks = guestDone[day] { return marks.contains(task.id) }
+        return day == DayKey.today && task.done
+    }
+
+    func markGuestTask(_ id: String, day: String, done: Bool) {
+        guard guestWorker, let desk = workerDesk else { return }
+        var marks = guestDone[day] ?? (day == DayKey.today ? seededDone(desk) : [])
+        if done { marks.insert(id) } else { marks.remove(id) }
+        guestDone[day] = marks
+    }
+
+    private func seededDone(_ desk: WorkerDesk) -> Set<String> {
+        var ids = Set<String>()
+        for home in desk.homes {
+            for cluster in home.rooms + home.cars {
+                for task in cluster.tasks where task.done {
+                    ids.insert(task.id)
+                }
+            }
+        }
+        return ids
+    }
+
     func showSetup(_ role: Role) {
         go(role == .owner && !addingHome ? .permissions(role) : .setup(role))
     }
 
     func startSetup(_ role: Role) {
         go(.setup(role))
+    }
+
+    func openProperty(_ book: PropertyBook) {
+        let next = book.withDemo
+        propertyBook = next
+        AccountKind.set(.propertyManager)
+        Task { await PropertyStore.push(next) }
+        go(.propertyManager)
+    }
+
+    func saveProperty(_ book: PropertyBook) {
+        propertyBook = book
+        PropertyStore.saveDevice(book)
+        guard !LoginBypass.on else { return }
+        Task { await PropertyStore.push(book) }
     }
 
     func showPortal(_ state: PortalState, role: Role, people: Bool = false) {
@@ -1185,6 +1508,8 @@ final class AppModel {
             signedIn = nil
             workerDesk = nil
             workerHomeID = ""
+            guestWorker = false
+            managedWorkerID = ""
             portal = .empty
             owner = OwnerIdentity(first: "", last: "", gender: nil)
             photo = nil
@@ -1192,12 +1517,20 @@ final class AppModel {
             me = nil
             ProfileImage.store(nil)
             UserDefaults.standard.removeObject(forKey: "owner")
+            AccountKind.clear()
+            propertyBook = .empty
+            family = DemoHomes.family
             @Dependency(\.householdStore) var store
             try? store.save(.empty)
             returning = true
             go(.gate)
         }
     }
+}
+
+/// Set to false to bring Apple, Google, and phone sign-in back.
+enum LoginBypass {
+    static let on = true
 }
 
 enum Screen: Equatable {
@@ -1207,6 +1540,8 @@ enum Screen: Equatable {
     case setup(Role)
     case owner
     case worker
+    case managedWorker
+    case propertyManager
 }
 
 extension AnyTransition {
@@ -1227,13 +1562,12 @@ extension AnyTransition {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let palette = Palette.resolve(app.theme.preferred ?? scheme)
+        let palette = Palette.dark
         ZStack {
             if app.restoring {
-                palette.canvas.ignoresSafeArea()
+                PageSkyFill()
             } else {
                 switch app.screen {
                 case .gate:
@@ -1254,10 +1588,21 @@ struct RootView: View {
                 case .worker:
                     WorkerView()
                         .transition(app.returning ? .back : .forward)
+                case .managedWorker:
+                    ManagedWorkerView()
+                        .transition(app.returning ? .back : .forward)
+                case .propertyManager:
+                    PropertyManagerView()
+                        .transition(app.returning ? .back : .forward)
                 }
             }
         }
-        .preferredColorScheme(app.theme.preferred)
+        .background {
+            AuroraSky()
+                .ignoresSafeArea()
+        }
+        .preferredColorScheme(.dark)
+        .tint(palette.ink)
         .environment(\.palette, palette)
         .animation(.smooth(duration: 0.42), value: app.screen)
         .task { app.boot() }
@@ -1279,8 +1624,7 @@ struct RoleGateView: View {
     @Environment(\.palette) private var palette
     @State private var progress: CGFloat = 0
     @State private var settled = false
-    @State private var markFrame: CGRect = .zero
-    @State private var gateFrame: CGRect = .zero
+    @State private var chosen: Role?
 
     private let heroSize: CGFloat = 52
     private let heroTracking: CGFloat = -0.8
@@ -1288,96 +1632,142 @@ struct RoleGateView: View {
     private let restTracking: CGFloat = 2.4
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            palette.canvas.ignoresSafeArea()
-            GeometryReader { proxy in
-                Color.clear.preference(key: GateFrameKey.self, value: proxy.frame(in: .named("gate")))
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                restingMark
-                    .padding(.top, 18)
-                    .padding(.leading, 22)
-                Spacer(minLength: 0)
-                signIn
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 16)
-            }
-            if !settled, gateFrame != .zero, markFrame != .zero {
-                flyingMark
+        GeometryReader { geo in
+            ZStack {
+                PageSkyFill()
+                VStack(alignment: .leading, spacing: 0) {
+                    restingMark
+                        .padding(.top, 18)
+                        .padding(.leading, 22)
+                        .opacity(settled ? 1 : 0)
+                    Spacer(minLength: 0)
+                    if chosen != nil {
+                        backButton
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 10)
+                    }
+                    signIn
+                        .padding(.horizontal, 22)
+                        .padding(.bottom, 16)
+                        .animation(.smooth(duration: 0.28), value: chosen)
+                }
+                if !settled {
+                    flyingMark(in: geo.size)
+                }
             }
         }
-        .coordinateSpace(name: "gate")
-        .onPreferenceChange(MarkFrameKey.self) { markFrame = $0 }
-        .onPreferenceChange(GateFrameKey.self) { gateFrame = $0 }
-        .task {
-            if app.returning {
-                progress = 1
-                settled = true
-                return
-            }
-            await playIntro()
-        }
+        .task { await playIntro() }
     }
 
     private var restingMark: some View {
         NorthernWord(size: restSize, tracking: restTracking)
-            .opacity(settled ? 1 : 0)
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: MarkFrameKey.self,
-                        value: proxy.frame(in: .named("gate"))
-                    )
-                }
-            }
     }
 
-    private var flyingMark: some View {
+    private func flyingMark(in size: CGSize) -> some View {
         let travel = interval(progress, 0.78, 0.92, easeInOutCubic)
         let fill = max(0.001, interval(progress, 0, 0.32, easeInOut))
-        let size = lerp(heroSize, restSize, travel)
+        let sizeNow = lerp(heroSize, restSize, travel)
         let tracking = lerp(heroTracking, restTracking, travel)
         let hero = InterFont.size(of: "TRYTERN", size: heroSize, weight: 560, tracking: heroTracking)
-        let current = InterFont.size(of: "TRYTERN", size: size, weight: 560, tracking: tracking)
-        let center = CGPoint(x: gateFrame.midX, y: gateFrame.midY)
-        let x = lerp(center.x - hero.width / 2, markFrame.minX, travel)
-        let y = lerp(center.y - hero.height / 2, markFrame.minY, travel)
-        return NorthernWord(size: size, tracking: tracking, reveal: fill, period: 5.5)
+        let current = InterFont.size(of: "TRYTERN", size: sizeNow, weight: 560, tracking: tracking)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let x = lerp(center.x - hero.width / 2, 22, travel)
+        let y = lerp(center.y - hero.height / 2, 18, travel)
+        return NorthernWord(size: sizeNow, tracking: tracking, reveal: fill, period: 5.5)
             .fixedSize()
             .position(x: x + current.width / 2, y: y + current.height / 2)
     }
 
+    private var backButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            chosen = nil
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("Back")
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .foregroundStyle(palette.secondary)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Back")
+    }
+
     private var signIn: some View {
         let appear = interval(progress, 0.86, 1, easeOutCubic)
-        return VStack(spacing: 10) {
-            ManagerSignIn()
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                app.showLogin(.worker)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "phone")
-                    Text("Sign in with phone")
-                        .font(.body.weight(.semibold))
+        return Group {
+            if let chosen {
+                roleSignIn(chosen)
+            } else {
+                VStack(spacing: 10) {
+                    roleButton("Owner", .owner)
+                    roleButton("Manager", .propertyManager)
+                    roleButton("Worker", .worker)
                 }
-                .foregroundStyle(palette.ink)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .overlay(Capsule().stroke(palette.line, lineWidth: 1))
             }
-            .buttonStyle(.plain)
         }
         .opacity(appear)
         .offset(y: (1 - appear) * 14)
         .allowsHitTesting(progress >= 0.9 || settled)
     }
 
-    private func playIntro() async {
-        while gateFrame == .zero || markFrame == .zero {
-            try? await Task.sleep(for: .milliseconds(16))
+    private func roleButton(_ title: String, _ role: Role) -> some View {
+        gateButton(title) {
+            guard LoginBypass.on else {
+                chosen = role
+                return
+            }
+            switch role {
+            case .owner: app.enterOwnerDirect()
+            case .propertyManager: app.enterManagerDirect()
+            case .worker: chosen = role
+            }
         }
+    }
+
+    private func gateButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(palette.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .glassEffect(.regular, in: .capsule)
+                .environment(\.colorScheme, palette == .dark ? .dark : .light)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func roleSignIn(_ role: Role) -> some View {
+        switch role {
+        case .worker:
+            if LoginBypass.on {
+                VStack(spacing: 10) {
+                    gateButton("Household worker") {
+                        Task { await app.enterHouseholdWorker() }
+                    }
+                    gateButton("Managed worker") {
+                        app.enterManagedWorker()
+                    }
+                }
+            } else {
+                WorkerSignIn()
+            }
+        case .owner, .propertyManager:
+            ManagerSignIn(role: role)
+        }
+    }
+
+    private func playIntro() async {
         let start = Date()
-        while true {
+        while progress < 1 {
             let elapsed = Date().timeIntervalSince(start)
             progress = CGFloat(min(1, elapsed / 4.4))
             if progress >= 1 { break }
@@ -1413,6 +1803,49 @@ struct LoginView: View {
     let role: Role
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                Text(loginTitle)
+                    .font(.system(size: 28, weight: .medium))
+                Spacer(minLength: 12)
+                Button { app.go(.gate) } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(palette.ink)
+                        .frame(width: 44, height: 44)
+                        .background(palette.fill, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            Spacer()
+            if role == .worker {
+                WorkerSignIn()
+            } else {
+                ManagerSignIn(role: role)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 22)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .pageSky()
+    }
+
+    private var loginTitle: String {
+        switch role {
+        case .worker: "Sign in with phone"
+        case .propertyManager: "Property manager"
+        case .owner: "Login / Sign up"
+        }
+    }
+}
+
+private struct WorkerSignIn: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.palette) private var palette
     @State private var code = DialCodes.all[0]
     @State private var number = ""
     @State private var pass = ""
@@ -1427,58 +1860,28 @@ struct LoginView: View {
     private var codeReady: Bool { pass.count == 6 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
-                Text(role == .worker ? "Sign in with phone" : "Login / Sign up")
-                    .font(.system(size: 28, weight: .medium))
-                Spacer(minLength: 12)
-                Button { app.go(.gate) } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(palette.ink)
-                        .frame(width: 44, height: 44)
-                        .background(palette.fill, in: Circle())
+        workerFields
+            .sheet(isPresented: $pickingCode) {
+                CodeSheet { picked in
+                    code = picked
+                    number = String(number.prefix(picked.length))
+                    pickingCode = false
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
-            Spacer()
-            if role == .owner {
-                ownerSignIn
-            } else {
-                workerSignIn
+            .alert("Sign in failed", isPresented: Binding(
+                get: { failure != nil },
+                set: { if !$0 { failure = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(failure ?? "")
             }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 22)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.canvas.ignoresSafeArea())
-        .sheet(isPresented: $pickingCode) {
-            CodeSheet { picked in
-                code = picked
-                number = String(number.prefix(picked.length))
-                pickingCode = false
-            }
-        }
-        .alert("Sign in failed", isPresented: Binding(
-            get: { failure != nil },
-            set: { if !$0 { failure = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
     }
 
-    private var ownerSignIn: some View {
-        ManagerSignIn()
-    }
-
-    private var workerSignIn: some View {
+    private var workerFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             if asked {
-                Text("Enter the 6 digit code your manager gave you.")
+                Text("Enter the 6 digit code your owner gave you.")
                     .font(.subheadline)
                     .foregroundStyle(palette.secondary)
                 HStack {
@@ -1502,9 +1905,6 @@ struct LoginView: View {
                     staffSignIn()
                 }
             } else {
-                Text("Use the phone number your manager saved.")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.secondary)
                 HStack(spacing: 10) {
                     Button { pickingCode = true } label: {
                         HStack(spacing: 4) {
@@ -1580,7 +1980,7 @@ private struct CodeBoxes: View {
     }
 }
 
-private extension LoginView {
+private extension WorkerSignIn {
 
     private func continueButton(ready: Bool, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -1634,6 +2034,7 @@ private extension LoginView {
 }
 
 struct ManagerSignIn: View {
+    var role: Role = .owner
     @Environment(AppModel.self) private var app
     @Environment(\.palette) private var palette
     @State private var signingIn = false
@@ -1700,6 +2101,12 @@ struct ManagerSignIn: View {
                 if !first.isEmpty || !last.isEmpty {
                     app.owner = OwnerIdentity(first: first, last: last, gender: app.owner.gender)
                     app.saveOwner()
+                }
+                AccountKind.set(role)
+                if role == .propertyManager {
+                    app.openProperty(await PropertyStore.pull() ?? .empty)
+                    signingIn = false
+                    return
                 }
                 do {
                     if let remote = try await HouseholdCloud.shared.pull() {
@@ -1813,6 +2220,15 @@ struct SetupScreen: View {
     }
 
     var body: some View {
+        if role == .propertyManager {
+            PropertySetup()
+        } else {
+            householdSetup
+        }
+    }
+
+    @ViewBuilder
+    private var householdSetup: some View {
         @Bindable var model = model
         ZStack(alignment: .bottom) {
             SetupCollection(model: model)
@@ -1828,7 +2244,7 @@ struct SetupScreen: View {
                 PromptComposer(model: model)
                     .padding(.horizontal, keyboardUp ? 8 : 22)
                     .padding(.bottom, 8)
-                    .background(palette.canvas)
+                    .pageSky()
                     .background {
                         ChromeHeight { probe in
                             if model.composerProbe !== probe {
@@ -1843,7 +2259,7 @@ struct SetupScreen: View {
                     }
             }
         }
-        .background(palette.canvas.ignoresSafeArea())
+        .pageSky()
         .overlay(alignment: .top) {
             TopFade(color: palette.canvas)
         }

@@ -8,7 +8,26 @@ struct StaffCode: Decodable, Sendable {
 
 struct WorkerDesk: Decodable, Sendable {
     var name: String
+    /// Maid, cook, driver, or nanny. Community postings are limited to this kind.
+    var kind: String
     var homes: [WorkerPlace]
+
+    init(name: String, kind: String = "", homes: [WorkerPlace]) {
+        self.name = name
+        self.kind = kind
+        self.homes = homes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, kind, homes
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        name = try box.decodeIfPresent(String.self, forKey: .name) ?? ""
+        kind = try box.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        homes = try box.decodeIfPresent([WorkerPlace].self, forKey: .homes) ?? []
+    }
 }
 
 struct WorkerPlace: Decodable, Identifiable, Sendable {
@@ -18,11 +37,27 @@ struct WorkerPlace: Decodable, Identifiable, Sendable {
     var area: String
     var manager: String
     var portrait: String
+    var community: String
+    var communityKey: String
     var rooms: [WorkerCluster]
     var cars: [WorkerCluster]
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, line, area, manager, portrait, rooms, cars
+        case id, name, line, area, manager, portrait, community, rooms, cars
+        case communityKey = "communityKey"
+    }
+
+    init(id: String, name: String, line: String, area: String, manager: String, portrait: String, community: String, communityKey: String, rooms: [WorkerCluster], cars: [WorkerCluster]) {
+        self.id = id
+        self.name = name
+        self.line = line
+        self.area = area
+        self.manager = manager
+        self.portrait = portrait
+        self.community = community
+        self.communityKey = communityKey
+        self.rooms = rooms
+        self.cars = cars
     }
 
     init(from decoder: Decoder) throws {
@@ -33,6 +68,8 @@ struct WorkerPlace: Decodable, Identifiable, Sendable {
         area = try box.decodeIfPresent(String.self, forKey: .area) ?? ""
         manager = try box.decodeIfPresent(String.self, forKey: .manager) ?? ""
         portrait = try box.decodeIfPresent(String.self, forKey: .portrait) ?? ""
+        community = try box.decodeIfPresent(String.self, forKey: .community) ?? ""
+        communityKey = try box.decodeIfPresent(String.self, forKey: .communityKey) ?? ""
         rooms = try box.decodeIfPresent([WorkerCluster].self, forKey: .rooms) ?? []
         cars = try box.decodeIfPresent([WorkerCluster].self, forKey: .cars) ?? []
     }
@@ -57,6 +94,16 @@ struct WorkerTask: Decodable, Identifiable, Sendable {
         case id, title, detail, photo, place, done, shot
     }
 
+    init(id: String, title: String, detail: String, photo: Bool, place: String, done: Bool, shot: String) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.photo = photo
+        self.place = place
+        self.done = done
+        self.shot = shot
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
@@ -67,6 +114,10 @@ struct WorkerTask: Decodable, Identifiable, Sendable {
         done = try container.decodeIfPresent(Bool.self, forKey: .done) ?? false
         shot = try container.decodeIfPresent(String.self, forKey: .shot) ?? ""
     }
+}
+
+extension WorkerDesk {
+    static let preview = DemoHomes.desk
 }
 
 enum StaffAccess {

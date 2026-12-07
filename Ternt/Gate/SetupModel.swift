@@ -1036,7 +1036,7 @@ final class SetupModel {
                     PortalRoom(id: UUID().uuidString, name: $0, category: RoomCategory.infer($0))
                 },
                 cars: cars.filter { car in done.contains { driverCar[$0.id] == car.id } },
-                people: [PortalPerson(id: "you", name: "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces), detail: gender?.title ?? "Manager", phone: "")] + people,
+                people: [PortalPerson(id: "you", name: "\(firstName) \(lastName)".trimmingCharacters(in: .whitespaces), detail: gender?.title ?? "Owner", phone: "")] + people,
                 tasks: ownedTasks(
                     PlaceTasks.items(
                         rooms: RoomNames.rows(from: roomLines()).map { ($0, RoomCategory.infer($0)) },
